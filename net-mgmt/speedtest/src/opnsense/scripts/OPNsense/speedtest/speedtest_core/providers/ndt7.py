@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 import datetime
+import json
 import os
-import re
+import select
 import socket
 import statistics
-import subprocess
 import time
 import urllib.error
 from typing import Dict, List
@@ -17,7 +17,12 @@ from ..config import Settings
 from ..errors import ProviderUnavailableError
 from ..http import fetch_json
 from ..models import ProbeResult, Server, SpeedResult
-from ..processes import stream_json_lines
+from ..websocket import WebSocket, WebSocketClosed, WebSocketError
+
+
+NDT7_SUBPROTOCOL = "net.measurementlab.ndt.v7"
+NDT7_DURATION = 10.0
+NDT7_HARD_TIMEOUT = 13.0
 
 
 class Ndt7Adapter(ProviderAdapter):
@@ -26,80 +31,16 @@ class Ndt7Adapter(ProviderAdapter):
     requires_consent = True
     capabilities = ("download", "upload", "latency")
 
-    def __init__(self):
-        configured = os.environ.get("OPNSENSE_NDT7_BIN")
-        self.binaries = (
-            [configured]
-            if configured
-            else ["/usr/local/bin/ndt7-client", "/usr/local/bin/ndt7-client-go"]
-        )
-        self.binary = self.binaries[0]
-        self._engine = None
-
-    def engine(self):
-        if self._engine is not None:
-            return self._engine
-        for binary in self.binaries:
-            for arguments in (
-                [binary, "--version"],
-                [binary, "--help"],
-                [binary, "-h"],
-            ):
-                try:
-                    completed = subprocess.run(
-                        arguments,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        check=False,
-                        timeout=5,
-                        text=True,
-                    )
-                except (FileNotFoundError, OSError, subprocess.SubprocessError):
-                    continue
-                output = completed.stdout.strip()
-                if (
-                    completed.returncode != 0
-                    and "--format" not in output
-                    and "-format" not in output
-                ):
-                    continue
-                if output and (
-                    "--format" in output
-                    or "-format" in output
-                    or "ndt7" in output.lower()
-                ):
-                    self.binary = binary
-                    rust = (
-                        "--format" in output
-                        or bool(re.search(r"(?im)^ndt7-client(?:\s+|/)v?\d", output))
-                    )
-                    self._engine = {
-                        "available": True,
-                        "style": "rust" if rust else "go",
-                        "version": (
-                            "NDT7 Rust helper 0.3.1"
-                            if rust
-                            else "Official NDT7 Go client"
-                        ),
-                    }
-                    return self._engine
-        self._engine = {"available": False, "style": "", "version": ""}
-        return self._engine
-
     def status(self, settings: Settings) -> Dict:
-        engine = self.engine()
         consented = settings.ndt7_consent
-        enabled = settings.providers[self.provider_id] and consented
         return {
             "id": self.provider_id,
             "label": self.label,
-            "enabled": enabled,
-            "available": bool(consented and engine["available"]),
-            "client": "native-cli" if engine["available"] else "",
+            "enabled": settings.providers[self.provider_id] and consented,
+            "available": consented,
+            "client": "opnsense-python",
             "message": (
-                engine["version"]
-                if consented and engine["available"]
-                else "Optional NDT7 engine is not installed"
+                "OPNsense standard-library NDT7 client"
                 if consented
                 else "Consent to M-Lab data publication is required"
             ),
@@ -121,7 +62,7 @@ class Ndt7Adapter(ProviderAdapter):
             + urlencode({"client_name": "opnsense-speedtest"})
         )
 
-    def discover(self, settings: Settings) -> List[Server]:
+    def _locate_records(self, settings: Settings):
         if not settings.ndt7_consent:
             raise ProviderUnavailableError(
                 "M-Lab NDT7 consent is required before public target discovery"
@@ -133,8 +74,11 @@ class Ndt7Adapter(ProviderAdapter):
         records = payload.get("results") if isinstance(payload, dict) else None
         if not isinstance(records, list):
             raise ProviderUnavailableError("M-Lab Locate returned invalid target data")
+        return records
+
+    def discover(self, settings: Settings) -> List[Server]:
         servers = []
-        for record in records:
+        for record in self._locate_records(settings):
             if not isinstance(record, dict):
                 continue
             host = str(record.get("hostname") or "").strip()
@@ -176,9 +120,6 @@ class Ndt7Adapter(ProviderAdapter):
     def probe(self, server: Server, settings: Settings, progress=None) -> ProbeResult:
         if not settings.ndt7_consent:
             return ProbeResult(server=server, error="M-Lab NDT7 consent is required")
-        engine = self.engine()
-        if not engine["available"]:
-            return ProbeResult(server=server, error="The optional NDT7 engine is unavailable")
         timings = []
         try:
             host = self._host(server)
@@ -205,6 +146,20 @@ class Ndt7Adapter(ProviderAdapter):
             score=latency + jitter * 0.25,
         )
 
+    def _service_url(self, settings: Settings, host: str, direction: str) -> str:
+        for record in self._locate_records(settings):
+            if str(record.get("hostname") or "") != host:
+                continue
+            urls = record.get("urls") or {}
+            url = urls.get(f"wss:///ndt/v7/{direction}") or urls.get(
+                f"ws:///ndt/v7/{direction}"
+            )
+            if url:
+                return str(url)
+        raise ProviderUnavailableError(
+            f"M-Lab Locate did not return a fresh {direction} URL for {host}"
+        )
+
     @staticmethod
     def _number(value):
         try:
@@ -212,159 +167,233 @@ class Ndt7Adapter(ProviderAdapter):
         except (TypeError, ValueError):
             return 0.0
 
-    @classmethod
-    def _measurement(cls, event):
-        if event.get("Key") == "measurement":
-            return event.get("Value") or {}, "go"
-        if event.get("Type") == "Measurement":
-            measurement = dict(event.get("Measurement") or {})
-            measurement.setdefault("Test", event.get("Test"))
-            return measurement, "rust"
-        return {}, ""
+    @staticmethod
+    def _address_ip(value: str) -> str:
+        value = str(value or "")
+        if value.startswith("[") and "]" in value:
+            return value[1:value.index("]")]
+        if value.count(":") == 1:
+            host, port = value.rsplit(":", 1)
+            if port.isdigit():
+                return host
+        return value
 
-    @classmethod
-    def _throughput(cls, measurement, direction):
+    def _measurement_metrics(
+        self,
+        payload: dict,
+        direction: str,
+        client_bytes: int,
+        elapsed: float,
+    ):
+        tcp = payload.get("TCPInfo") or {}
+        connection = payload.get("ConnectionInfo") or {}
+        server_bytes = self._number(tcp.get("BytesReceived"))
+        server_elapsed = self._number(tcp.get("ElapsedTime")) / 1_000_000.0
         if direction == "download":
-            app = measurement.get("AppInfo") or {}
-            elapsed = cls._number(app.get("ElapsedTime"))
-            return 8.0 * cls._number(app.get("NumBytes")) / elapsed if elapsed else 0.0
-        tcp = measurement.get("TCPInfo") or {}
-        elapsed = cls._number(tcp.get("ElapsedTime"))
-        return 8.0 * cls._number(tcp.get("BytesReceived")) / elapsed if elapsed else 0.0
+            mbps = client_bytes * 8.0 / elapsed / 1_000_000.0 if elapsed > 0 else 0.0
+            bytes_sent = self._number(tcp.get("BytesSent"))
+            bytes_retrans = self._number(tcp.get("BytesRetrans"))
+        else:
+            mbps = (
+                server_bytes * 8.0 / server_elapsed / 1_000_000.0
+                if server_elapsed > 0
+                else client_bytes * 8.0 / elapsed / 1_000_000.0
+                if elapsed > 0
+                else 0.0
+            )
+            bytes_sent = 0.0
+            bytes_retrans = 0.0
+        return {
+            "mbps": max(0.0, mbps),
+            "minRtt": self._number(tcp.get("MinRTT")) / 1000.0,
+            "retransmissionPercent": (
+                bytes_retrans / bytes_sent * 100.0 if bytes_sent > 0 else None
+            ),
+            "clientIp": self._address_ip(str(connection.get("Client", ""))),
+            "serverIp": self._address_ip(str(connection.get("Server", ""))),
+            "uuid": str(connection.get("UUID", "")),
+        }
 
-    @classmethod
-    def _summary(cls, event):
-        if event.get("Type") == "Summary":
-            return event.get("Summary") or {}, "rust"
-        if "ServerFQDN" in event:
-            return event, "go"
-        return None, ""
-
-    @classmethod
-    def _subtest_value(cls, summary, direction, field):
-        subtest = summary.get(direction.title()) or {}
-        value = subtest.get(field)
-        if isinstance(value, dict):
-            return cls._number(value.get("Value"))
-        key = field + "Mbps" if field == "Throughput" else field + "Ms"
-        if field == "Retransmission":
-            key = "RetransmissionPct"
-        return cls._number(subtest.get(key, value))
-
-    def _command(self, server: Server, style: str):
+    def _run_direction(
+        self,
+        server: Server,
+        settings: Settings,
+        direction: str,
+        progress=None,
+    ):
         host = self._host(server)
-        if style == "rust":
-            return [
-                self.binary,
-                "--format",
-                "json",
-                "--server",
-                host,
-            ]
-        return [
-            self.binary,
-            "-format=json",
-            "-server=" + host,
-            "-client-name=opnsense-speedtest",
-            "-scheme=wss",
-            "-timeout=55s",
-        ]
+        url = self._service_url(settings, host, direction)
+        try:
+            connection = WebSocket.connect(
+                url,
+                max(5.0, float(settings.probe_timeout)),
+                NDT7_SUBPROTOCOL,
+            )
+        except (OSError, WebSocketError) as exc:
+            raise ProviderUnavailableError(
+                f"NDT7 {direction} connection failed: {exc}"
+            ) from exc
+        started = time.monotonic()
+        deadline = started + NDT7_HARD_TIMEOUT
+        client_bytes = 0
+        last_report = started
+        metrics = {
+            "mbps": 0.0,
+            "minRtt": 0.0,
+            "retransmissionPercent": None,
+            "clientIp": "",
+            "serverIp": "",
+            "uuid": "",
+        }
+        termination_warning = ""
+        payload = os.urandom(8 * 1024)
+        next_payload_resize = started + 1.0
+        try:
+            while time.monotonic() < deadline:
+                elapsed = max(0.0, time.monotonic() - started)
+                connection.settimeout(
+                    min(1.0, max(0.05, deadline - time.monotonic()))
+                )
+                readable = True
+                if direction == "upload":
+                    if (
+                        time.monotonic() >= next_payload_resize
+                        and len(payload) < 64 * 1024
+                        and elapsed > 0
+                        and client_bytes * 8.0 / elapsed / 1_000_000.0 > 100.0
+                    ):
+                        payload = os.urandom(min(64 * 1024, len(payload) * 2))
+                        next_payload_resize = time.monotonic() + 1.0
+                    connection.send_binary(payload)
+                    client_bytes += len(payload)
+                    readable = (
+                        connection.pending() > 0
+                        or bool(select.select([connection], [], [], 0.002)[0])
+                    )
+                if readable:
+                    opcode, frame = connection.receive()
+                    if direction == "download" and opcode == 0x2:
+                        client_bytes += len(frame)
+                    elif direction == "upload" and opcode == 0x2:
+                        raise WebSocketError(
+                            "NDT7 server sent unexpected binary data during upload"
+                        )
+                    elif opcode == 0x1:
+                        try:
+                            measurement = json.loads(frame.decode("utf-8"))
+                        except (UnicodeDecodeError, json.JSONDecodeError):
+                            measurement = None
+                        if isinstance(measurement, dict):
+                            current = self._measurement_metrics(
+                                measurement,
+                                direction,
+                                client_bytes,
+                                elapsed,
+                            )
+                            for key, value in current.items():
+                                if (
+                                    value not in ("", None)
+                                    and (value != 0 or key == "retransmissionPercent")
+                                ):
+                                    metrics[key] = value
+                if time.monotonic() - last_report >= 0.2 and progress is not None:
+                    last_report = time.monotonic()
+                    current = self._measurement_metrics(
+                        {},
+                        direction,
+                        client_bytes,
+                        elapsed,
+                    )
+                    mbps = metrics["mbps"] or current["mbps"]
+                    percent = min(100.0, elapsed / NDT7_DURATION * 100.0)
+                    progress.sample(direction, mbps, elapsed, percent)
+                    details = {
+                        "provider": self.provider_id,
+                        "target": server.selection_name,
+                        "direction": direction,
+                        "currentMbps": round(mbps, 2),
+                    }
+                    if metrics["minRtt"] > 0:
+                        details["latency"] = round(metrics["minRtt"], 2)
+                    progress.update(
+                        f"measuring-{direction}",
+                        f"Measuring {direction} at {mbps:.1f} Mbps",
+                        (48 + percent * 0.24)
+                        if direction == "download"
+                        else (72 + percent * 0.2),
+                        **details,
+                    )
+        except WebSocketClosed:
+            pass
+        except (OSError, socket.timeout, WebSocketError) as exc:
+            if client_bytes == 0 and metrics["mbps"] <= 0:
+                raise ProviderUnavailableError(
+                    f"NDT7 {direction} transfer failed: {exc}"
+                ) from exc
+            termination_warning = f"NDT7 {direction} ended with a transport warning: {exc}"
+        finally:
+            connection.close()
+        if client_bytes == 0 and metrics["mbps"] <= 0:
+            raise ProviderUnavailableError(
+                f"NDT7 {direction} transfer returned no usable data"
+            )
+        final_elapsed = max(0.001, min(time.monotonic() - started, NDT7_DURATION))
+        final = self._measurement_metrics({}, direction, client_bytes, final_elapsed)
+        if progress is not None:
+            final_mbps = metrics["mbps"] or final["mbps"]
+            progress.sample(direction, final_mbps, final_elapsed, 100.0)
+            final_details = {
+                "provider": self.provider_id,
+                "target": server.selection_name,
+                "direction": direction,
+                "currentMbps": round(final_mbps, 2),
+            }
+            if metrics["minRtt"] > 0:
+                final_details["latency"] = round(metrics["minRtt"], 2)
+            progress.update(
+                f"measuring-{direction}",
+                f"Measuring {direction} at {final_mbps:.1f} Mbps",
+                72 if direction == "download" else 92,
+                **final_details,
+            )
+        return {
+            "mbps": metrics["mbps"] or final["mbps"],
+            "minRtt": metrics["minRtt"],
+            "retransmissionPercent": metrics["retransmissionPercent"],
+            "clientIp": metrics["clientIp"],
+            "serverIp": metrics["serverIp"],
+            "uuid": metrics["uuid"],
+            "warning": termination_warning,
+        }
 
     def run(self, server: Server, settings: Settings, progress=None) -> SpeedResult:
         if not settings.ndt7_consent:
             raise ProviderUnavailableError("M-Lab NDT7 consent is required")
-        engine = self.engine()
-        if not engine["available"]:
-            raise ProviderUnavailableError("The optional NDT7 engine is unavailable")
-        summary = None
-        summary_style = engine["style"]
-
-        def report(event):
-            nonlocal summary, summary_style
-            if event.get("Key") == "error":
-                raise ProviderUnavailableError(
-                    str((event.get("Value") or {}).get("Failure", "NDT7 reported an error"))
-                )
-            if event.get("Type") == "Error":
-                raise ProviderUnavailableError(str(event.get("Error", "NDT7 reported an error")))
-            measurement, _ = self._measurement(event)
-            candidate, candidate_style = self._summary(event)
-            if candidate is not None:
-                summary = candidate
-                summary_style = candidate_style or summary_style
-                return
-            if not measurement:
-                return
-            direction = str(measurement.get("Test", "")).lower()
-            origin = str(measurement.get("Origin", "")).lower()
-            if direction not in ("download", "upload"):
-                return
-            if direction == "download" and origin != "client":
-                return
-            if direction == "upload" and origin != "server":
-                return
-            mbps = self._throughput(measurement, direction)
-            elapsed_us = self._number(
-                (measurement.get("AppInfo") or {}).get("ElapsedTime")
-                or (measurement.get("TCPInfo") or {}).get("ElapsedTime")
-            )
-            elapsed = elapsed_us / 1_000_000.0
-            percent = min(100.0, elapsed / 10.0 * 100.0)
-            if progress is not None and mbps > 0:
-                progress.sample(direction, mbps, elapsed, percent)
-                progress.update(
-                    f"measuring-{direction}",
-                    f"Measuring {direction} at {mbps:.1f} Mbps",
-                    (48 + percent * 0.24)
-                    if direction == "download"
-                    else (72 + percent * 0.2),
-                    provider=self.provider_id,
-                    target=server.selection_name,
-                    direction=direction,
-                    currentMbps=round(mbps, 2),
-                )
-            tcp = measurement.get("TCPInfo") or {}
-            min_rtt = self._number(tcp.get("MinRTT")) / 1000.0
-            if progress is not None and min_rtt > 0:
-                progress.update(
-                    f"measuring-{direction}",
-                    f"Measuring {direction} at {mbps:.1f} Mbps",
-                    None,
-                    provider=self.provider_id,
-                    target=server.selection_name,
-                    direction=direction,
-                    latency=round(min_rtt, 2),
-                )
-
-        events = stream_json_lines(
-            self._command(server, engine["style"]),
-            75,
-            "NDT7",
-            report,
-        )
-        if summary is None:
-            for event in reversed(events):
-                candidate, candidate_style = self._summary(event)
-                if candidate is not None:
-                    summary = candidate
-                    summary_style = candidate_style
-                    break
-        if summary is None:
-            raise ProviderUnavailableError("The NDT7 engine returned no final summary")
-        download = self._subtest_value(summary, "download", "Throughput")
-        upload = self._subtest_value(summary, "upload", "Throughput")
+        download = self._run_direction(server, settings, "download", progress)
+        upload = self._run_direction(server, settings, "upload", progress)
         latency_values = [
-            self._subtest_value(summary, direction, "Latency")
-            for direction in ("download", "upload")
+            value
+            for value in (download["minRtt"], upload["minRtt"])
+            if value > 0
         ]
-        latency_values = [value for value in latency_values if value > 0]
-        latency = min(latency_values) if latency_values else 0.0
+        latency_method = "tcp-min-rtt"
+        if latency_values:
+            latency = min(latency_values)
+        else:
+            probe = self.probe(server, settings)
+            latency = probe.latency if probe.succeeded else 0.0
+            latency_method = "tcp-connect"
+        client_ip = download["clientIp"] or upload["clientIp"]
+        server_ip = download["serverIp"] or upload["serverIp"]
         warnings = [
             "NDT7 uses one TCP stream and may under-measure multi-gigabit links.",
             "M-Lab publishes NDT7 measurement results and the client IP under CC0.",
         ]
-        server_fqdn = str(summary.get("ServerFQDN", self._host(server)))
-        client_ip = str(summary.get("ClientIP", ""))
+        warnings.extend(
+            result["warning"]
+            for result in (download, upload)
+            if result.get("warning")
+        )
         return SpeedResult(
             provider=self.provider_id,
             timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -372,29 +401,29 @@ class Ndt7Adapter(ProviderAdapter):
             server=server,
             latency=latency,
             jitter=None,
-            download=download,
-            upload=upload,
-            latency_method="tcp-min-rtt",
+            download=download["mbps"],
+            upload=upload["mbps"],
+            latency_method=latency_method,
             jitter_method="not-supplied",
-            engine=f"ndt7-{summary_style}",
+            engine="opnsense-python-websocket",
             warnings=warnings,
             client_metadata={"ip": client_ip} if client_ip else {},
             server_metadata={
                 "id": server.server_id,
                 "name": server.selection_name,
-                "fqdn": server_fqdn,
-                "ip": str(summary.get("ServerIP", "")),
+                "fqdn": self._host(server),
+                "ip": server_ip,
                 "location": server.location,
                 "country": server.country,
             },
             network_metadata={
                 "protocol": "NDT7 over TLS WebSocket / TCP",
                 "streams": 1,
+                "downloadUuid": download["uuid"],
+                "uploadUuid": upload["uuid"],
                 "retransmissionPercent": {
-                    direction: self._subtest_value(
-                        summary, direction, "Retransmission"
-                    )
-                    for direction in ("download", "upload")
+                    "download": download["retransmissionPercent"],
+                    "upload": None,
                 },
                 "publication": "M-Lab CC0",
             },

@@ -84,8 +84,6 @@ class SpeedtestOrchestrator:
                 )
                 if value
             ]
-            if provider_id == "cloudflare" and status.get("client") == "rust-diagnostic":
-                role_parts.append("external GPL-3.0 diagnostic")
             components.append(
                 {
                     "name": status["label"],

@@ -3,9 +3,6 @@
 
 import datetime
 import json
-import os
-import re
-import subprocess
 import time
 from typing import Dict, List
 from urllib.parse import urlsplit
@@ -30,49 +27,14 @@ class LibreSpeedAdapter(ProviderAdapter):
     label = "LibreSpeed"
     capabilities = ("download", "upload", "latency", "jitter")
 
-    def __init__(self):
-        self.rust_binary = os.environ.get(
-            "OPNSENSE_LIBRESPEED_RUST_BIN",
-            "/usr/local/bin/librespeed-cli-rust",
-        )
-        self._rust_available = None
-
-    def rust_status(self):
-        if self._rust_available is not None:
-            return self._rust_available
-        try:
-            completed = subprocess.run(
-                [self.rust_binary, "--version"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                check=True,
-                timeout=5,
-                text=True,
-            )
-        except (FileNotFoundError, OSError, subprocess.SubprocessError):
-            self._rust_available = None
-            return None
-        version = completed.stdout.strip()
-        if "librespeed-cli v" not in version or "speedtest-cli-rust" not in version:
-            self._rust_available = None
-            return None
-        self._rust_available = version.splitlines()[0]
-        return self._rust_available
-
     def status(self, settings: Settings) -> Dict:
-        rust_version = self.rust_status()
-        rust_match = re.search(r"v(\d+\.\d+\.\d+)", rust_version) if rust_version else None
         return {
             "id": self.provider_id,
             "label": self.label,
             "enabled": settings.providers[self.provider_id],
             "available": True,
-            "client": "rust-native" if rust_version else "standard-library",
-            "message": (
-                f"Native transfer engine {rust_match.group(1)}"
-                if rust_match
-                else "Dependency-free transfer engine"
-            ),
+            "client": "standard-library",
+            "message": "OPNsense standard-library transfer engine",
             "supportsCustomServers": True,
             "supportsPublicDiscovery": True,
             "capabilities": list(self.capabilities),
@@ -178,194 +140,11 @@ class LibreSpeedAdapter(ProviderAdapter):
         except Exception as exc:
             return "", {}, [f"Client IP lookup failed: {exc}"]
 
-    def _rust_server_payload(self, server: Server):
-        try:
-            server_id = int(server.server_id)
-        except (TypeError, ValueError):
-            server_id = 1
-        return {
-            "id": server_id,
-            "name": server.name,
-            "server": server.base_url,
-            "dlURL": server.download_path,
-            "ulURL": server.upload_path,
-            "pingURL": server.ping_path,
-            "getIpURL": server.ip_path,
-        }
-
-    def _run_rust(
-        self,
-        server: Server,
-        settings: Settings,
-        probe: ProbeResult,
-        progress=None,
-    ) -> SpeedResult:
-        server_payload = self._rust_server_payload(server)
-        payload = json.dumps([server_payload], separators=(",", ":"))
-        arguments = [
-            self.rust_binary,
-            "--local-json",
-            "-",
-            "--server",
-            str(server_payload["id"]),
-            "--json-stream",
-            "--telemetry-level",
-            "disabled",
-            "--duration",
-            str(settings.test_duration),
-            "--concurrent",
-            str(settings.transfer_streams),
-            "--timeout",
-            str(max(15, settings.probe_timeout)),
-            "--no-icmp",
-        ]
-        process = None
-        try:
-            process = subprocess.Popen(
-                arguments,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
-            assert process.stdin is not None
-            assert process.stdout is not None
-            process.stdin.write(payload)
-            process.stdin.close()
-            reports = None
-            for line in process.stdout:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(event, dict) and event.get("event") == "progress":
-                    direction = str(event.get("phase", "latency")).lower()
-                    mbps = float(event.get("mbps", 0))
-                    elapsed = float(event.get("seconds", 0))
-                    phase_progress = float(event.get("progress", 0))
-                    if progress is not None:
-                        progress.sample(direction, mbps, elapsed, phase_progress)
-                        progress.update(
-                            f"measuring-{direction}",
-                            f"Measuring {direction} at {mbps:.1f} Mbps",
-                            (
-                                48 + min(phase_progress, 100) * 0.24
-                                if direction == "download"
-                                else 72 + min(phase_progress, 100) * 0.2
-                                if direction == "upload"
-                                else 45
-                            ),
-                            provider=self.provider_id,
-                            target=server.selection_name,
-                            direction=direction,
-                            currentMbps=round(mbps, 2),
-                        )
-                elif isinstance(event, dict) and event.get("event") == "phase":
-                    phase = str(event.get("phase", "latency")).lower()
-                    if progress is not None:
-                        progress.update(
-                            f"measuring-{phase}",
-                            (
-                                "Checking target latency"
-                                if phase == "ping"
-                                else f"Measuring {phase}"
-                            ),
-                            45 if phase in ("ping", "latency") else 50,
-                            provider=self.provider_id,
-                            target=server.selection_name,
-                            direction=phase,
-                        )
-                elif isinstance(event, dict) and event.get("event") == "result":
-                    reports = event.get("reports") or []
-                elif isinstance(event, list):
-                    reports = event
-                elif isinstance(event, dict) and "download" in event and "upload" in event:
-                    reports = [event]
-            returncode = process.wait(timeout=max(120, settings.test_duration * 12))
-            stderr = process.stderr.read() if process.stderr else ""
-            if returncode != 0:
-                detail = next(
-                    (line.strip() for line in stderr.splitlines() if line.strip()),
-                    f"exit code {returncode}",
-                )
-                raise ProviderUnavailableError(f"The native Rust engine failed: {detail}")
-            if reports is None:
-                raise ProviderUnavailableError("The native Rust engine returned no result")
-        except FileNotFoundError as exc:
-            raise ProviderUnavailableError("The native Rust engine is not installed") from exc
-        except subprocess.TimeoutExpired as exc:
-            if process is not None:
-                process.kill()
-            raise ProviderUnavailableError("The native Rust engine timed out") from exc
-
-        try:
-            report = reports[0]
-        except (IndexError, TypeError) as exc:
-            raise ProviderUnavailableError("The native Rust engine returned invalid JSON") from exc
-        report_server = report.get("server") or {}
-        client = report.get("client") or {}
-        resolved = Server(
-            provider="librespeed",
-            name=report_server.get("name", server.name),
-            server_id=server.server_id,
-            location=server.location,
-            country=server.country,
-            base_url=server.base_url,
-            host=server.host,
-            port=server.port,
-            download_path=server.download_path,
-            upload_path=server.upload_path,
-            ping_path=server.ping_path,
-            ip_path=server.ip_path,
-            source=server.source,
-            uuid=server.uuid,
-        )
-        return SpeedResult(
-            provider="librespeed",
-            timestamp=str(report.get("timestamp") or datetime.datetime.now(datetime.timezone.utc).isoformat()),
-            client_ip=str(client.get("ip", "")),
-            server=resolved,
-            latency=float(report.get("ping", probe.latency)),
-            jitter=float(report.get("jitter", probe.jitter)),
-            download=float(report["download"]),
-            upload=float(report["upload"]),
-            link=str(report.get("share") or ""),
-            engine="rust",
-            client_metadata=client,
-            server_metadata={
-                "id": server.server_id,
-                "name": resolved.name,
-                "url": report_server.get("url", server.base_url),
-                "location": server.location,
-                "country": server.country,
-                "sponsor": server.metadata.get("sponsor", ""),
-            },
-            network_metadata={
-                "protocol": "HTTP",
-                "transferEngine": "native-rust",
-                "bytesSent": report.get("bytes_sent"),
-                "bytesReceived": report.get("bytes_received"),
-                "tls": report.get("tls"),
-            },
-        )
-
     def run(self, server: Server, settings: Settings, progress=None) -> SpeedResult:
         server = self._prepare(server)
         probe = self.probe(server, settings)
         if probe.error:
             raise ProviderUnavailableError(f"HTTP target latency probe failed: {probe.error}")
-
-        fallback_warnings = []
-        if self.rust_status():
-            try:
-                return self._run_rust(server, settings, probe, progress)
-            except ProviderUnavailableError as exc:
-                fallback_warnings.append(
-                    f"Native Rust transfer unavailable; using standard-library fallback: {exc}"
-                )
 
         download_url = endpoint(server.base_url, server.download_path)
         upload_url = endpoint(server.base_url, server.upload_path)
@@ -411,7 +190,7 @@ class LibreSpeedAdapter(ProviderAdapter):
             download=download,
             upload=upload,
             engine="standard-library",
-            warnings=fallback_warnings + download_warnings + upload_warnings + client_warnings,
+            warnings=download_warnings + upload_warnings + client_warnings,
             client_metadata=client_metadata,
             server_metadata={
                 "id": server.server_id,

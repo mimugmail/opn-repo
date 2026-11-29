@@ -796,15 +796,6 @@ configctl speedtest serverlist</pre>
                         {{ lang._('Third-party Python dependencies') }}:
                         <strong id="speedtest-about-python-deps">{{ lang._('none') }}</strong>
                     </div>
-                    <div class="help-block">
-                        {{ lang._('Optional native helpers improve protocol-specific LibreSpeed, Cloudflare, and M-Lab NDT7 measurements. Installing them downloads a temporary Rust toolchain, builds pinned executables, and removes the toolchain afterward.') }}
-                    </div>
-                    <div class="alert alert-warning" id="speedtest-native-status" style="display:none"></div>
-                    <button class="btn btn-default" id="speedtestInstallNativeAct" type="button">
-                        <i class="fa fa-download"></i>
-                        {{ lang._('Install optional native helpers') }}
-                        <i id="speedtestInstallNativeAct_progress"></i>
-                    </button>
                 </div>
             </div>
         </div>
@@ -1061,9 +1052,6 @@ configctl speedtest serverlist</pre>
         } else if (phase === "measuring-throughput") {
             $('#download-gauge-detail,#upload-gauge-detail').text("{{ lang._('Measuring') }}");
             $('#latency-gauge-detail').text("{{ lang._('Final result pending') }}");
-        } else if (phase === "checking-udp-quality") {
-            $('#download-gauge-detail,#upload-gauge-detail').text("{{ lang._('Complete') }}");
-            $('#latency-gauge-detail').text("{{ lang._('Measuring') }}");
         }
         const samples = Array.isArray(data.samples) ? data.samples : [];
         const hasLiveLatency = data.latency !== undefined && data.latency !== null;
@@ -1142,8 +1130,6 @@ configctl speedtest serverlist</pre>
                 if (!hasLiveLatency) {
                     speedtestAnimateGauge("latency", elapsed, 3.2);
                 }
-            } else if (phase === "checking-udp-quality" && !hasLiveLatency) {
-                speedtestAnimateGauge("latency", elapsed, 3.2);
             }
         }
         if (phase === "complete") {
@@ -1807,29 +1793,6 @@ configctl speedtest serverlist</pre>
         $('#speedtest-results-search').on('input', function() {
             speedtestRenderResults($(this).val());
         });
-        $('#speedtestInstallNativeAct').click(function() {
-            const button = $(this).prop('disabled', true);
-            const status = $('#speedtest-native-status').hide();
-            $('#speedtestInstallNativeAct_progress').addClass("fa fa-spinner fa-pulse");
-            ajaxCall(
-                url = "/api/speedtest/service/installrust",
-                sendData = {},
-                callback = function(data) {
-                    $('#speedtestInstallNativeAct_progress').removeClass("fa fa-spinner fa-pulse");
-                    button.prop('disabled', false);
-                    status
-                        .removeClass('alert-warning alert-danger')
-                        .addClass(data && data.error ? 'alert-danger' : 'alert-success')
-                        .text(data && data.error
-                            ? data.error
-                            : (data && data.message ? data.message : "{{ lang._('Optional native helpers installed.') }}"))
-                        .show();
-                    speedtestAboutReload();
-                    speedtestReloadProviders();
-                }
-            );
-        });
-
         $('#saveSettingsAct').click(function() {
             saveFormToEndpoint(
                 url = "/api/speedtest/settings/set",

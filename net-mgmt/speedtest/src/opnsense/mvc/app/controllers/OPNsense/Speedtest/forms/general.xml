@@ -21,7 +21,7 @@
         <id>speedtest.ndt7Enabled</id>
         <label>Enable M-Lab NDT7</label>
         <type>checkbox</type>
-        <help>Use the M-Lab Locate service and optional native NDT7 client. Disabled by default; limit use to four published tests per day.</help>
+        <help>Use the M-Lab Locate service and OPNsense's built-in TLS WebSocket client. Disabled by default; limit use to four published tests per day.</help>
     </field>
     <field>
         <id>speedtest.ndt7Consent</id>

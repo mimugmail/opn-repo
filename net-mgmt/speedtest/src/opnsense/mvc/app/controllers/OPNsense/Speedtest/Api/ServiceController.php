@@ -117,8 +117,4 @@ class ServiceController extends ApiControllerBase
         return (new Backend())->configdRun('speedtest install-socket', false, 300);
     }
 
-    public function installrustAction()
-    {
-        return (new Backend())->configdRun('speedtest install-rust', false, 1800);
-    }
 }

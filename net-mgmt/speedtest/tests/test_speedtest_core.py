@@ -1,7 +1,9 @@
 # Copyright (C) 2026
 # SPDX-License-Identifier: BSD-2-Clause
 
+import base64
 import csv
+import hashlib
 import io
 import json
 import os
@@ -30,6 +32,7 @@ from speedtest_core.providers.librespeed import LibreSpeedAdapter  # noqa: E402
 from speedtest_core.providers.ndt7 import Ndt7Adapter  # noqa: E402
 from speedtest_core.providers.ookla import OoklaAdapter  # noqa: E402
 from speedtest_core.providers import provider_adapters  # noqa: E402
+from speedtest_core.websocket import WebSocket, WebSocketClosed  # noqa: E402
 
 
 class InterfaceRenderingTests(unittest.TestCase):
@@ -52,6 +55,16 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn('class="fa fa-tachometer-alt fa-fw opn-speedtest-mark"', view)
         self.assertNotIn("<svg class=\"opn-speedtest-mark\"", view)
         self.assertIn("PLUGIN_DEPENDS=\t\tiperf3", makefile)
+        installer = (
+            PLUGIN_ROOT
+            / "src/opnsense/scripts/OPNsense/speedtest/install_speedtest.sh"
+        ).read_text(encoding="utf-8")
+        actions = (
+            PLUGIN_ROOT
+            / "src/opnsense/service/conf/actions.d/actions_speedtest.conf"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("cargo ", installer)
+        self.assertNotIn("[install-rust]", actions)
         syslog = (
             PLUGIN_ROOT
             / "src/etc/inc/plugins.inc.d/speedtest.inc"
@@ -85,7 +98,6 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn('speedtestSetGaugeNumber("upload"', view)
         self.assertIn('speedtestSetGaugeNumber("latency"', view)
         self.assertIn("speedtestRenderResult(data.result)", view)
-        self.assertIn('/api/speedtest/service/installrust', view)
 
 
 class ConfigTests(unittest.TestCase):
@@ -160,6 +172,102 @@ class ConfigTests(unittest.TestCase):
 
 
 class ProviderParsingTests(unittest.TestCase):
+    def test_opnsense_websocket_client_masks_and_reads_native_frames(self):
+        payload = b"speedtest"
+        mask = b"\x01\x02\x03\x04"
+        masked = WebSocket._mask(payload, mask)
+        self.assertNotEqual(masked, payload)
+        self.assertEqual(WebSocket._mask(masked, mask), payload)
+
+        class SocketBuffer:
+            def __init__(self, data):
+                self.data = bytearray(data)
+                self.sent = []
+
+            def recv(self, size):
+                chunk = bytes(self.data[:size])
+                del self.data[:size]
+                return chunk
+
+            def sendall(self, data):
+                self.sent.append(data)
+
+            def settimeout(self, timeout):
+                self.timeout = timeout
+
+            def fileno(self):
+                return 1
+
+            def close(self):
+                pass
+
+        frame = bytes((0x81, 8)) + b"complete"
+        connection = WebSocket(SocketBuffer(frame))
+        opcode, message = connection.receive()
+        self.assertEqual(opcode, 0x1)
+        self.assertEqual(message, b"complete")
+
+    def test_opnsense_websocket_preserves_frames_after_upgrade(self):
+        class UpgradeSocket:
+            def __init__(self):
+                self.request = b""
+                self.response = None
+                self.sent = []
+                self.timeout = None
+
+            def sendall(self, data):
+                if not self.request:
+                    self.request = data
+                    return
+                self.sent.append(data)
+
+            def recv(self, size):
+                if self.response is None:
+                    request = self.request.decode("ascii")
+                    key = request.split("Sec-WebSocket-Key: ", 1)[1].split("\r\n", 1)[0]
+                    accept = base64.b64encode(
+                        hashlib.sha1(
+                            (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode(
+                                "ascii"
+                            )
+                        ).digest()
+                    )
+                    self.response = bytearray(
+                        b"HTTP/1.1 101 Switching Protocols\r\n"
+                        + b"Upgrade: websocket\r\n"
+                        + b"Connection: Upgrade\r\n"
+                        + b"Sec-WebSocket-Accept: "
+                        + accept
+                        + b"\r\nSec-WebSocket-Protocol: net.measurementlab.ndt.v7\r\n\r\n"
+                        + b"\x82\x04data"
+                    )
+                chunk = bytes(self.response[:size])
+                del self.response[:size]
+                return chunk
+
+            def settimeout(self, timeout):
+                self.timeout = timeout
+
+            def fileno(self):
+                return 1
+
+            def close(self):
+                pass
+
+        sock = UpgradeSocket()
+        with mock.patch(
+            "speedtest_core.websocket.socket.create_connection",
+            return_value=sock,
+        ):
+            connection = WebSocket.connect(
+                "ws://ndt.example.test/ndt/v7/download?token=test",
+                5,
+                "net.measurementlab.ndt.v7",
+            )
+        opcode, payload = connection.receive()
+        self.assertEqual((opcode, payload), (0x2, b"data"))
+        connection.close()
+
     def test_provider_labels_put_network_name_before_connection_type(self):
         self.assertEqual(PROVIDER_LABELS["ookla"], "Ookla")
         self.assertEqual(PROVIDER_LABELS["librespeed"], "LibreSpeed")
@@ -215,79 +323,42 @@ class ProviderParsingTests(unittest.TestCase):
         with self.assertRaisesRegex(ProviderUnavailableError, "consent"):
             Ndt7Adapter().discover(Settings())
 
-    def test_ndt7_detects_community_rust_and_official_go_clients(self):
-        for output, expected in [
-            ("ndt7-client 0.3.1", "rust"),
-            ("Usage of ndt7-client-go:\n  -format value", "go"),
-        ]:
-            with self.subTest(expected=expected):
-                adapter = Ndt7Adapter()
-                adapter.binaries = ["/tmp/ndt7-client"]
-                with mock.patch(
-                    "speedtest_core.providers.ndt7.subprocess.run",
-                    return_value=mock.Mock(stdout=output, returncode=0),
-                ):
-                    engine = adapter.engine()
-                self.assertTrue(engine["available"])
-                self.assertEqual(engine["style"], expected)
+    def test_ndt7_status_uses_the_opnsense_standard_library_client(self):
+        settings = Settings(ndt7_consent=True)
+        settings.providers["ndt7"] = True
+        status = Ndt7Adapter().status(settings)
+        self.assertTrue(status["enabled"])
+        self.assertTrue(status["available"])
+        self.assertEqual(status["client"], "opnsense-python")
+        self.assertTrue(status["requiresConsent"])
+        self.assertIn("standard-library", status["message"])
 
-    def test_ndt7_parses_official_go_json_and_live_progress(self):
+    def test_ndt7_normalizes_native_websocket_results(self):
         adapter = Ndt7Adapter()
-        adapter._engine = {
-            "available": True,
-            "style": "go",
-            "version": "M-Lab NDT7 Go client",
-        }
-        events = [
-            {
-                "Key": "measurement",
-                "Value": {
-                    "Test": "download",
-                    "Origin": "client",
-                    "AppInfo": {"ElapsedTime": 1_000_000, "NumBytes": 12_500_000},
-                },
-            },
-            {
-                "Key": "measurement",
-                "Value": {
-                    "Test": "upload",
-                    "Origin": "server",
-                    "TCPInfo": {
-                        "ElapsedTime": 2_000_000,
-                        "BytesReceived": 5_000_000,
-                        "MinRTT": 4200,
-                    },
-                },
-            },
-            {
-                "ServerFQDN": "ndt.example.test",
-                "ServerIP": "192.0.2.20",
-                "ClientIP": "192.0.2.10",
-                "Download": {
-                    "Throughput": {"Value": 100, "Unit": "Mbit/s"},
-                    "Latency": {"Value": 5, "Unit": "ms"},
-                    "Retransmission": {"Value": 0.2, "Unit": "%"},
-                },
-                "Upload": {
-                    "Throughput": {"Value": 20, "Unit": "Mbit/s"},
-                    "Latency": {"Value": 4.2, "Unit": "ms"},
-                    "Retransmission": {"Value": 0.1, "Unit": "%"},
-                },
-            },
-        ]
-        captured = []
-
-        def stream(arguments, timeout, engine, callback):
-            captured.extend(arguments)
-            for event in events:
-                callback(event)
-            return events
-
         progress = mock.Mock()
-        with mock.patch(
-            "speedtest_core.providers.ndt7.stream_json_lines",
-            side_effect=stream,
-        ):
+        directions = {
+            "download": {
+                "mbps": 100.0,
+                "minRtt": 5.0,
+                "retransmissionPercent": 0.2,
+                "clientIp": "192.0.2.10",
+                "serverIp": "192.0.2.20",
+                "uuid": "download-uuid",
+            },
+            "upload": {
+                "mbps": 20.0,
+                "minRtt": 4.2,
+                "retransmissionPercent": 0.0,
+                "clientIp": "192.0.2.10",
+                "serverIp": "192.0.2.20",
+                "uuid": "upload-uuid",
+            },
+        }
+        with mock.patch.object(
+            adapter,
+            "_run_direction",
+            side_effect=lambda _server, _settings, direction, _progress: directions[direction],
+        ) as run_direction:
             result = adapter.run(
                 Server(
                     provider="ndt7",
@@ -305,49 +376,118 @@ class ProviderParsingTests(unittest.TestCase):
         self.assertEqual(result.latency_method, "tcp-min-rtt")
         self.assertEqual(result.client_ip, "192.0.2.10")
         self.assertEqual(result.network_metadata["retransmissionPercent"]["download"], 0.2)
+        self.assertEqual(result.engine, "opnsense-python-websocket")
         self.assertIn("CC0", result.warnings[1])
-        self.assertIn("-scheme=wss", captured)
-        progress.sample.assert_any_call("download", 100.0, 1.0, 10.0)
+        self.assertEqual(run_direction.call_count, 2)
 
-    def test_ndt7_parses_rust_summary_shape(self):
+    def test_ndt7_runs_both_directions_on_the_native_websocket_client(self):
+        class Connection:
+            def __init__(self, direction):
+                self.direction = direction
+                self.sent = 0
+                self.messages = [
+                    (
+                        0x2,
+                        b"x" * 8192,
+                    )
+                ] if direction == "download" else []
+                self.messages.append(
+                    (
+                        0x1,
+                        json.dumps(
+                            {
+                                "TCPInfo": {
+                                    "ElapsedTime": 1_000_000,
+                                    "BytesSent": 12_500_000,
+                                    "BytesReceived": 12_500_000,
+                                    "BytesRetrans": 0,
+                                    "MinRTT": 4200,
+                                },
+                                "ConnectionInfo": {
+                                    "Client": "192.0.2.10:54321",
+                                    "Server": "192.0.2.20:443",
+                                    "UUID": f"{direction}-uuid",
+                                },
+                            }
+                        ).encode(),
+                    )
+                )
+
+            def receive(self):
+                if not self.messages:
+                    raise WebSocketClosed()
+                return self.messages.pop(0)
+
+            def send_binary(self, payload):
+                self.sent += len(payload)
+
+            def pending(self):
+                return 1
+
+            def settimeout(self, timeout):
+                self.timeout = timeout
+
+            def fileno(self):
+                return 1
+
+            def close(self):
+                pass
+
         adapter = Ndt7Adapter()
-        measurement, style = adapter._measurement(
-            {
-                "Type": "Measurement",
-                "Test": "download",
-                "Measurement": {
-                    "Origin": "client",
-                    "AppInfo": {"ElapsedTime": 1_000_000, "NumBytes": 12_500_000},
-                },
-            }
+        server = Server(
+            provider="ndt7",
+            name="M-Lab NDT7",
+            server_id="ndt.example.test",
+            host="ndt.example.test",
         )
-        self.assertEqual(style, "rust")
-        self.assertEqual(measurement["Test"], "download")
-        event = {
-            "Type": "Summary",
-            "Summary": {
-                "ServerFQDN": "ndt.example.test",
-                "ServerIP": "192.0.2.20",
-                "ClientIP": "192.0.2.10",
-                "Download": {
-                    "ThroughputMbps": 250.0,
-                    "LatencyMs": 3.5,
-                    "RetransmissionPct": 0.4,
+        settings = Settings(ndt7_consent=True)
+        progress = mock.Mock()
+        for direction in ("download", "upload"):
+            connection = Connection(direction)
+            with mock.patch.object(
+                adapter,
+                "_service_url",
+                return_value=f"wss://ndt.example.test/{direction}",
+            ), mock.patch(
+                "speedtest_core.providers.ndt7.WebSocket.connect",
+                return_value=connection,
+            ):
+                result = adapter._run_direction(
+                    server,
+                    settings,
+                    direction,
+                    progress,
+                )
+            self.assertGreater(result["mbps"], 0)
+            self.assertEqual(result["minRtt"], 4.2)
+            self.assertEqual(result["uuid"], f"{direction}-uuid")
+            progress.sample.assert_called()
+
+    def test_ndt7_normalizes_tcp_measurements_for_live_progress(self):
+        adapter = Ndt7Adapter()
+        metrics = adapter._measurement_metrics(
+            {
+                "TCPInfo": {
+                    "BytesReceived": 25_000_000,
+                    "BytesSent": 30_000_000,
+                    "BytesRetrans": 30_000,
+                    "ElapsedTime": 2_000_000,
+                    "MinRTT": 4200,
                 },
-                "Upload": {
-                    "ThroughputMbps": 50.0,
-                    "LatencyMs": 4.5,
-                    "RetransmissionPct": 0.0,
+                "ConnectionInfo": {
+                    "Client": "192.0.2.10:12345",
+                    "Server": "192.0.2.20:443",
+                    "UUID": "measurement-uuid",
                 },
             },
-        }
-        summary, style = adapter._summary(event)
-        self.assertEqual(style, "rust")
-        self.assertEqual(adapter._subtest_value(summary, "download", "Throughput"), 250.0)
-        self.assertEqual(
-            adapter._subtest_value(summary, "download", "Retransmission"),
-            0.4,
+            "upload",
+            25_000_000,
+            2.0,
         )
+        self.assertEqual(metrics["mbps"], 100.0)
+        self.assertEqual(metrics["minRtt"], 4.2)
+        self.assertEqual(metrics["clientIp"], "192.0.2.10")
+        self.assertEqual(metrics["uuid"], "measurement-uuid")
 
     def test_iperf3_streams_udp_progress_and_quality(self):
         adapter = Iperf3Adapter()
@@ -471,11 +611,11 @@ class ProviderParsingTests(unittest.TestCase):
         self.assertNotEqual(first.key, second.key)
         self.assertIn("one.example.test:5201", first.key)
 
-    def test_librespeed_preserves_rust_backend_paths(self):
+    def test_librespeed_preserves_native_backend_paths(self):
         server = LibreSpeedAdapter._server_from_payload(
             {
                 "id": 95,
-                "name": "Rust backend",
+                "name": "Native backend",
                 "server": "//librespeed.example.test",
                 "dlURL": "backend/garbage",
                 "ulURL": "backend/empty",
@@ -668,78 +808,6 @@ class ProviderParsingTests(unittest.TestCase):
             CloudflareAdapter().probe(cloud, settings)
         self.assertEqual(probe.call_args.args[0], "https://speed.example.test/__down?bytes=0")
 
-    def test_librespeed_prefers_native_rust_engine_when_available(self):
-        adapter = LibreSpeedAdapter()
-        version = (
-            "librespeed-cli v1.2.1 (example, built on 2026-11-26)\n"
-            "https://github.com/librespeed/speedtest-cli-rust\n"
-        )
-        with mock.patch(
-            "speedtest_core.providers.librespeed.subprocess.run",
-            return_value=mock.Mock(stdout=version),
-        ):
-            self.assertEqual(
-                adapter.rust_status(),
-                "librespeed-cli v1.2.1 (example, built on 2026-11-26)",
-            )
-
-        server = Server(
-            provider="librespeed",
-            name="Rust target",
-            server_id="51",
-            base_url="https://speed.example.test/backend",
-            download_path="garbage",
-            upload_path="empty",
-            ping_path="empty",
-            ip_path="getIP",
-        )
-        probe = ProbeResult(
-            server=server,
-            latency=10.0,
-            jitter=1.0,
-            samples=[9.0, 10.0, 11.0],
-            score=10.25,
-        )
-        report = [
-            {
-                "timestamp": "2026-11-26T12:00:00Z",
-                "server": {"name": "Rust target", "url": server.base_url},
-                "client": {
-                    "ip": "192.0.2.4",
-                    "city": "Atlanta",
-                    "region": "Georgia",
-                    "country": "US",
-                    "org": "Example ISP",
-                },
-                "ping": 9.5,
-                "jitter": 0.8,
-                "download": 850.25,
-                "upload": 120.5,
-                "share": "",
-                "bytes_sent": 1000,
-                "bytes_received": 2000,
-                "tls": {"version": "TLSv1.3", "cipher": "AES"},
-            }
-        ]
-        process = mock.Mock()
-        process.stdin = io.StringIO()
-        process.stdout = [
-            json.dumps({"event": "progress", "phase": "download", "mbps": 500, "seconds": 1, "progress": 50}) + "\n",
-            json.dumps({"event": "result", "reports": report}) + "\n",
-        ]
-        process.stderr = io.StringIO("")
-        process.wait.return_value = 0
-        with mock.patch(
-            "speedtest_core.providers.librespeed.subprocess.Popen",
-            return_value=process,
-        ):
-            result = adapter._run_rust(server, Settings(test_duration=4), probe)
-        self.assertEqual(result.engine, "rust")
-        self.assertEqual(result.download, 850.25)
-        self.assertEqual(result.client_ip, "192.0.2.4")
-        self.assertEqual(result.client_metadata["city"], "Atlanta")
-        self.assertEqual(result.network_metadata["bytesReceived"], 2000)
-
     def test_librespeed_keeps_provider_supplied_client_geo_metadata(self):
         response = mock.MagicMock()
         response.__enter__.return_value.read.return_value = json.dumps(
@@ -793,9 +861,8 @@ class ProviderParsingTests(unittest.TestCase):
         self.assertEqual(metadata["loc"], "US")
         self.assertEqual(warnings, [])
 
-    def test_cloudflare_can_capture_optional_rust_udp_loss_diagnostic(self):
+    def test_cloudflare_reports_no_packet_loss_from_http_only_standard(self):
         adapter = CloudflareAdapter()
-        adapter._rust_available = "cloudflare-speed-cli 1.0.12"
         server = Server(
             provider="cloudflare",
             name="Automatic global edge",
@@ -805,28 +872,6 @@ class ProviderParsingTests(unittest.TestCase):
             upload_path="__up",
             ping_path="__down",
         )
-        diagnostic = {
-            "meta": {
-                "clientIp": "198.51.100.9",
-                "city": "Atlanta",
-                "region": "Georgia",
-                "country": "US",
-                "latitude": "33.7",
-                "longitude": "-84.4",
-                "asOrganization": "Example ISP",
-                "asn": 64500,
-                "colo": {"iata": "ATL"},
-            },
-            "ip": "198.51.100.9",
-            "asn": 64500,
-            "as_org": "Example ISP",
-            "experimental_udp": {
-                "target": "stun:stun.cloudflare.com:3478",
-                "latency": {"sent": 20, "received": 20, "loss": 0.0, "jitter_ms": 0.2},
-                "mos": 4.4,
-                "quality_label": "Excellent",
-            },
-        }
         with mock.patch.object(adapter, "probe", return_value=ProbeResult(
                 server=server,
                 latency=20.0,
@@ -835,7 +880,6 @@ class ProviderParsingTests(unittest.TestCase):
                 score=20.25,
             )), \
             mock.patch.object(adapter, "_client_info", return_value=({"ip": "198.51.100.9"}, [])), \
-            mock.patch.object(adapter, "_run_rust_diagnostic", return_value=diagnostic), \
             mock.patch(
                 "speedtest_core.providers.cloudflare.timed_download",
                 return_value=(500.0, []),
@@ -845,13 +889,9 @@ class ProviderParsingTests(unittest.TestCase):
                 return_value=(100.0, []),
             ):
             result = adapter.run(server, Settings())
-        self.assertEqual(result.packet_loss, 0.0)
-        self.assertEqual(result.packet_loss_method, "udp-stun")
-        self.assertEqual(result.client_metadata["city"], "Atlanta")
-        self.assertEqual(
-            result.network_metadata["packetLossProbe"]["target"],
-            "stun:stun.cloudflare.com:3478",
-        )
+        self.assertIsNone(result.packet_loss)
+        self.assertEqual(result.packet_loss_method, "")
+        self.assertNotIn("packetLossProbe", result.network_metadata)
 
 
 class FakeAdapter:
@@ -1205,7 +1245,7 @@ class HistoryTests(unittest.TestCase):
                         "jitter": 1,
                         "link": "",
                         "selection": {"method": "manual"},
-                        "engine": "rust",
+                        "engine": "standard-library",
                         "packetLoss": 0.5,
                         "packetLossMethod": "provider",
                         "client": {
@@ -1225,7 +1265,7 @@ class HistoryTests(unittest.TestCase):
                     reader = csv.reader(stream)
                     self.assertEqual(next(reader), FIELDS)
                     newest = list(reader)[-1]
-                    self.assertEqual(newest[12], "rust")
+                    self.assertEqual(newest[12], "standard-library")
                     self.assertEqual(json.loads(newest[13])["client"]["city"], "Atlanta")
                     self.assertEqual(newest[14], "0.5")
                 clear_history()
