@@ -9,6 +9,8 @@ PROVIDER_LABELS = {
     "ookla": "Ookla",
     "librespeed": "LibreSpeed",
     "cloudflare": "Cloudflare",
+    "ndt7": "M-Lab NDT7",
+    "iperf3": "iperf3",
 }
 
 
@@ -27,6 +29,8 @@ class Server:
     upload_path: str = ""
     ping_path: str = ""
     ip_path: str = ""
+    protocol: str = "tcp"
+    bandwidth: int = 0
     source: str = "public"
     enabled: bool = True
     available: bool = True
@@ -34,7 +38,8 @@ class Server:
 
     @property
     def key(self) -> str:
-        identifier = self.server_id or self.base_url.rstrip("/")
+        endpoint = f"{self.host}:{self.port}" if self.host and self.port else self.host
+        identifier = self.server_id or self.base_url.rstrip("/") or endpoint or self.uuid
         return "|".join((self.provider, identifier))
 
     @property
@@ -53,7 +58,7 @@ class Server:
 class ProbeResult:
     server: Server
     latency: float = 0.0
-    jitter: float = 0.0
+    jitter: Any = 0.0
     samples: List[float] = field(default_factory=list)
     score: float = float("inf")
     error: str = ""
@@ -97,6 +102,8 @@ class SpeedResult:
     server_metadata: Dict[str, Any] = field(default_factory=dict)
     network_metadata: Dict[str, Any] = field(default_factory=dict)
     samples: List[Dict[str, Any]] = field(default_factory=list)
+    latency_method: str = ""
+    jitter_method: str = ""
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -113,11 +120,13 @@ class SpeedResult:
             "country": self.server.country,
             "location": self.server.location,
             "latency": round(self.latency, 2),
-            "jitter": round(self.jitter, 2),
+            "jitter": round(self.jitter, 2) if self.jitter is not None else None,
             "packetLoss": self.packet_loss,
             "packetLossMeasured": self.packet_loss is not None,
             "packetLossMethod": self.packet_loss_method,
             "loadedLatency": round(self.loaded_latency, 2),
+            "latencyMethod": self.latency_method,
+            "jitterMethod": self.jitter_method,
             "download": round(self.download, 2),
             "upload": round(self.upload, 2),
             "link": self.link,

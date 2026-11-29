@@ -796,6 +796,15 @@ configctl speedtest serverlist</pre>
                         {{ lang._('Third-party Python dependencies') }}:
                         <strong id="speedtest-about-python-deps">{{ lang._('none') }}</strong>
                     </div>
+                    <div class="help-block">
+                        {{ lang._('Optional native helpers improve protocol-specific LibreSpeed, Cloudflare, and M-Lab NDT7 measurements. Installing them downloads a temporary Rust toolchain, builds pinned executables, and removes the toolchain afterward.') }}
+                    </div>
+                    <div class="alert alert-warning" id="speedtest-native-status" style="display:none"></div>
+                    <button class="btn btn-default" id="speedtestInstallNativeAct" type="button">
+                        <i class="fa fa-download"></i>
+                        {{ lang._('Install optional native helpers') }}
+                        <i id="speedtestInstallNativeAct_progress"></i>
+                    </button>
                 </div>
             </div>
         </div>
@@ -1341,7 +1350,12 @@ configctl speedtest serverlist</pre>
         addField("{{ lang._('Location') }}", speedtestClientLocation(client));
         addField("{{ lang._('ISP / network') }}", speedtestClientNetwork(client));
         addField("{{ lang._('Result') }}", row[5] + " Mbps / " + row[6] + " Mbps");
-        addField("{{ lang._('Latency / jitter') }}", row[7] + " ms / " + row[10] + " ms");
+        addField(
+            "{{ lang._('Latency / jitter') }}",
+            row[7] + " ms / " + (
+                row[10] === "" ? "{{ lang._('not supplied') }}" : row[10] + " ms"
+            )
+        );
         addField(
             "{{ lang._('Packet loss') }}",
             row[14] === ""
@@ -1664,7 +1678,9 @@ configctl speedtest serverlist</pre>
         $('#download-gauge-detail').text("{{ lang._('Scale') }} 0-" + downloadMaximum + " Mbps");
         $('#upload-gauge-detail').text("{{ lang._('Scale') }} 0-" + uploadMaximum + " Mbps");
         $('#latency-gauge-detail').text(
-            "{{ lang._('Jitter') }} " + (parseFloat(result.jitter) || 0).toFixed(2) + " ms"
+            result.jitter === null || result.jitter === undefined || result.jitter === ""
+                ? "{{ lang._('Jitter not supplied') }}"
+                : "{{ lang._('Jitter') }} " + parseFloat(result.jitter).toFixed(2) + " ms"
         );
         $('#result_provider').text(result.providerLabel || result.provider);
         const visibleServerId =
@@ -1790,6 +1806,28 @@ configctl speedtest serverlist</pre>
         });
         $('#speedtest-results-search').on('input', function() {
             speedtestRenderResults($(this).val());
+        });
+        $('#speedtestInstallNativeAct').click(function() {
+            const button = $(this).prop('disabled', true);
+            const status = $('#speedtest-native-status').hide();
+            $('#speedtestInstallNativeAct_progress').addClass("fa fa-spinner fa-pulse");
+            ajaxCall(
+                url = "/api/speedtest/service/installrust",
+                sendData = {},
+                callback = function(data) {
+                    $('#speedtestInstallNativeAct_progress').removeClass("fa fa-spinner fa-pulse");
+                    button.prop('disabled', false);
+                    status
+                        .removeClass('alert-warning alert-danger')
+                        .addClass(data && data.error ? 'alert-danger' : 'alert-success')
+                        .text(data && data.error
+                            ? data.error
+                            : (data && data.message ? data.message : "{{ lang._('Optional native helpers installed.') }}"))
+                        .show();
+                    speedtestAboutReload();
+                    speedtestReloadProviders();
+                }
+            );
         });
 
         $('#saveSettingsAct').click(function() {

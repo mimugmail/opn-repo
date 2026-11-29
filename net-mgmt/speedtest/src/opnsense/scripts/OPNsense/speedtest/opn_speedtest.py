@@ -8,12 +8,14 @@
 import fcntl
 import json
 import os
+import syslog
 import sys
 import traceback
 
 from speedtest_core.config import load_settings
 from speedtest_core.errors import SpeedtestError
 from speedtest_core.history import append_result, clear_history, read_log, recent_result, statistics_result
+from speedtest_core.logging import write as write_log
 from speedtest_core.orchestrator import SpeedtestOrchestrator
 from speedtest_core.progress import ProgressReporter, read_progress
 
@@ -83,14 +85,23 @@ def run(argv):
         raise SpeedtestError(f"Unknown speedtest command: {command}")
     progress = ProgressReporter()
     lock_descriptor = acquire_run_lock()
+    write_log(f"measurement starting provider={provider} target={server}")
     try:
         orchestrator = SpeedtestOrchestrator(settings, progress=progress)
         try:
             result = orchestrator.run(provider, server)
             append_result(result)
+            write_log(
+                "measurement complete "
+                f"provider={result.get('provider', '')} "
+                f"download_mbps={result.get('download', 0)} "
+                f"upload_mbps={result.get('upload', 0)} "
+                f"latency_ms={result.get('latency', 0)}"
+            )
             return result
         except Exception as exc:
             progress.fail(str(exc))
+            write_log(f"measurement failed provider={provider} error={exc}", syslog.LOG_ERR)
             raise
     finally:
         os.close(lock_descriptor)

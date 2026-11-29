@@ -1,7 +1,9 @@
 Speedtest for OPNsense measures WAN throughput and latency using
 multiple interchangeable public or private measurement networks. It
-supports automatic target selection, custom endpoints, public target
-discovery, scheduled measurements, local history, and dashboard reporting.
+Ookla, LibreSpeed, Cloudflare, M-Lab NDT7, and iperf3 adapters share a
+normalized result format with automatic target selection, custom endpoints,
+public target discovery, scheduled measurements, local history, and dashboard
+reporting.
 Transfer engines are managed internally with no operator setup required.
 Live status and transfer activity are displayed during a run, and the Results
 view retains target, client, geo, network, and timeline details.

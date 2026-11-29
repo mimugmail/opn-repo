@@ -25,8 +25,11 @@ from speedtest_core.models import PROVIDER_LABELS, ProbeResult, Server, SpeedRes
 from speedtest_core.orchestrator import SpeedtestOrchestrator  # noqa: E402
 from speedtest_core.progress import ProgressReporter, read_progress  # noqa: E402
 from speedtest_core.providers.cloudflare import CloudflareAdapter  # noqa: E402
+from speedtest_core.providers.iperf3 import Iperf3Adapter  # noqa: E402
 from speedtest_core.providers.librespeed import LibreSpeedAdapter  # noqa: E402
+from speedtest_core.providers.ndt7 import Ndt7Adapter  # noqa: E402
 from speedtest_core.providers.ookla import OoklaAdapter  # noqa: E402
+from speedtest_core.providers import provider_adapters  # noqa: E402
 
 
 class InterfaceRenderingTests(unittest.TestCase):
@@ -45,8 +48,24 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn("PLUGIN_CONFLICTS=\tspeedtest-community", makefile)
         self.assertIn('cssClass="fa fa-tachometer-alt fa-fw"', menu)
         self.assertIn('url="/ui/speedtest"', menu)
+        self.assertIn('url="/ui/diagnostics/log/speedtest"', menu)
         self.assertIn('class="fa fa-tachometer-alt fa-fw opn-speedtest-mark"', view)
         self.assertNotIn("<svg class=\"opn-speedtest-mark\"", view)
+        self.assertIn("PLUGIN_DEPENDS=\t\tiperf3", makefile)
+        syslog = (
+            PLUGIN_ROOT
+            / "src/etc/inc/plugins.inc.d/speedtest.inc"
+        ).read_text(encoding="utf-8")
+        self.assertIn("function speedtest_syslog", syslog)
+        self.assertIn("'facility' => ['speedtest']", syslog)
+        model = (
+            PLUGIN_ROOT
+            / "src/opnsense/mvc/app/models/OPNsense/Speedtest/Speedtest.xml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("<ndt7>M-Lab NDT7</ndt7>", model)
+        self.assertIn("<iperf3>iperf3</iperf3>", model)
+        self.assertIn("<ndt7Consent", model)
+        self.assertIn("<protocol", model)
 
     def test_live_gauge_values_override_stylesheet_dasharray(self):
         view = (
@@ -66,6 +85,7 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn('speedtestSetGaugeNumber("upload"', view)
         self.assertIn('speedtestSetGaugeNumber("latency"', view)
         self.assertIn("speedtestRenderResult(data.result)", view)
+        self.assertIn('/api/speedtest/service/installrust', view)
 
 
 class ConfigTests(unittest.TestCase):
@@ -77,6 +97,9 @@ class ConfigTests(unittest.TestCase):
       <ooklaEnabled>0</ooklaEnabled>
       <librespeedEnabled>1</librespeedEnabled>
       <cloudflareEnabled>1</cloudflareEnabled>
+      <ndt7Enabled>1</ndt7Enabled>
+      <ndt7Consent>1</ndt7Consent>
+      <iperf3Enabled>1</iperf3Enabled>
       <maxCandidates>12</maxCandidates>
       <servers>
         <server uuid="0193f5f0-c3d9-4f5a-9f5c-7d3b9eaf0001">
@@ -99,6 +122,9 @@ class ConfigTests(unittest.TestCase):
             settings = load_settings(str(path))
         self.assertFalse(settings.providers["ookla"])
         self.assertTrue(settings.providers["librespeed"])
+        self.assertTrue(settings.providers["ndt7"])
+        self.assertTrue(settings.providers["iperf3"])
+        self.assertTrue(settings.ndt7_consent)
         self.assertEqual(settings.max_candidates, 12)
         self.assertEqual(len(settings.servers), 1)
         self.assertFalse(settings.servers[0].enabled)
@@ -138,6 +164,312 @@ class ProviderParsingTests(unittest.TestCase):
         self.assertEqual(PROVIDER_LABELS["ookla"], "Ookla")
         self.assertEqual(PROVIDER_LABELS["librespeed"], "LibreSpeed")
         self.assertEqual(PROVIDER_LABELS["cloudflare"], "Cloudflare")
+        self.assertEqual(PROVIDER_LABELS["ndt7"], "M-Lab NDT7")
+        self.assertEqual(PROVIDER_LABELS["iperf3"], "iperf3")
+
+    def test_default_provider_settings_require_opt_in_for_new_adapters(self):
+        settings = Settings()
+        self.assertFalse(settings.providers["ndt7"])
+        self.assertFalse(settings.providers["iperf3"])
+        self.assertFalse(settings.ndt7_consent)
+
+    def test_provider_registry_exposes_all_adapters(self):
+        self.assertEqual(
+            list(provider_adapters()),
+            ["ookla", "librespeed", "cloudflare", "ndt7", "iperf3"],
+        )
+
+    def test_ndt7_discovery_does_not_persist_short_lived_tokens(self):
+        adapter = Ndt7Adapter()
+        settings = Settings(ndt7_consent=True)
+        payload = {
+            "results": [
+                {
+                    "machine": "ndt-test.machine",
+                    "hostname": "ndt.example.test",
+                    "location": {"city": "Example City", "country": "US"},
+                    "urls": {
+                        "wss:///ndt/v7/download": (
+                            "wss://ndt.example.test/ndt/v7/download?access_token=secret"
+                        ),
+                        "wss:///ndt/v7/upload": (
+                            "wss://ndt.example.test/ndt/v7/upload?access_token=secret"
+                        ),
+                    },
+                }
+            ]
+        }
+        with mock.patch(
+            "speedtest_core.providers.ndt7.fetch_json",
+            return_value=payload,
+        ):
+            servers = adapter.discover(settings)
+        self.assertEqual(len(servers), 1)
+        self.assertEqual(servers[0].server_id, "ndt.example.test")
+        self.assertEqual(servers[0].base_url, "https://ndt.example.test")
+        self.assertNotIn("access_token", servers[0].base_url)
+        self.assertEqual(servers[0].download_path, "ndt/v7/download")
+        self.assertEqual(servers[0].location, "Example City")
+
+    def test_ndt7_requires_explicit_publication_consent(self):
+        with self.assertRaisesRegex(ProviderUnavailableError, "consent"):
+            Ndt7Adapter().discover(Settings())
+
+    def test_ndt7_detects_community_rust_and_official_go_clients(self):
+        for output, expected in [
+            ("ndt7-client 0.3.1", "rust"),
+            ("Usage of ndt7-client-go:\n  -format value", "go"),
+        ]:
+            with self.subTest(expected=expected):
+                adapter = Ndt7Adapter()
+                adapter.binaries = ["/tmp/ndt7-client"]
+                with mock.patch(
+                    "speedtest_core.providers.ndt7.subprocess.run",
+                    return_value=mock.Mock(stdout=output, returncode=0),
+                ):
+                    engine = adapter.engine()
+                self.assertTrue(engine["available"])
+                self.assertEqual(engine["style"], expected)
+
+    def test_ndt7_parses_official_go_json_and_live_progress(self):
+        adapter = Ndt7Adapter()
+        adapter._engine = {
+            "available": True,
+            "style": "go",
+            "version": "M-Lab NDT7 Go client",
+        }
+        events = [
+            {
+                "Key": "measurement",
+                "Value": {
+                    "Test": "download",
+                    "Origin": "client",
+                    "AppInfo": {"ElapsedTime": 1_000_000, "NumBytes": 12_500_000},
+                },
+            },
+            {
+                "Key": "measurement",
+                "Value": {
+                    "Test": "upload",
+                    "Origin": "server",
+                    "TCPInfo": {
+                        "ElapsedTime": 2_000_000,
+                        "BytesReceived": 5_000_000,
+                        "MinRTT": 4200,
+                    },
+                },
+            },
+            {
+                "ServerFQDN": "ndt.example.test",
+                "ServerIP": "192.0.2.20",
+                "ClientIP": "192.0.2.10",
+                "Download": {
+                    "Throughput": {"Value": 100, "Unit": "Mbit/s"},
+                    "Latency": {"Value": 5, "Unit": "ms"},
+                    "Retransmission": {"Value": 0.2, "Unit": "%"},
+                },
+                "Upload": {
+                    "Throughput": {"Value": 20, "Unit": "Mbit/s"},
+                    "Latency": {"Value": 4.2, "Unit": "ms"},
+                    "Retransmission": {"Value": 0.1, "Unit": "%"},
+                },
+            },
+        ]
+        captured = []
+
+        def stream(arguments, timeout, engine, callback):
+            captured.extend(arguments)
+            for event in events:
+                callback(event)
+            return events
+
+        progress = mock.Mock()
+        with mock.patch(
+            "speedtest_core.providers.ndt7.stream_json_lines",
+            side_effect=stream,
+        ):
+            result = adapter.run(
+                Server(
+                    provider="ndt7",
+                    name="M-Lab NDT7",
+                    server_id="ndt.example.test",
+                    host="ndt.example.test",
+                ),
+                Settings(ndt7_consent=True),
+                progress,
+            )
+        self.assertEqual(result.download, 100.0)
+        self.assertEqual(result.upload, 20.0)
+        self.assertEqual(result.latency, 4.2)
+        self.assertIsNone(result.jitter)
+        self.assertEqual(result.latency_method, "tcp-min-rtt")
+        self.assertEqual(result.client_ip, "192.0.2.10")
+        self.assertEqual(result.network_metadata["retransmissionPercent"]["download"], 0.2)
+        self.assertIn("CC0", result.warnings[1])
+        self.assertIn("-scheme=wss", captured)
+        progress.sample.assert_any_call("download", 100.0, 1.0, 10.0)
+
+    def test_ndt7_parses_rust_summary_shape(self):
+        adapter = Ndt7Adapter()
+        measurement, style = adapter._measurement(
+            {
+                "Type": "Measurement",
+                "Test": "download",
+                "Measurement": {
+                    "Origin": "client",
+                    "AppInfo": {"ElapsedTime": 1_000_000, "NumBytes": 12_500_000},
+                },
+            }
+        )
+        self.assertEqual(style, "rust")
+        self.assertEqual(measurement["Test"], "download")
+        event = {
+            "Type": "Summary",
+            "Summary": {
+                "ServerFQDN": "ndt.example.test",
+                "ServerIP": "192.0.2.20",
+                "ClientIP": "192.0.2.10",
+                "Download": {
+                    "ThroughputMbps": 250.0,
+                    "LatencyMs": 3.5,
+                    "RetransmissionPct": 0.4,
+                },
+                "Upload": {
+                    "ThroughputMbps": 50.0,
+                    "LatencyMs": 4.5,
+                    "RetransmissionPct": 0.0,
+                },
+            },
+        }
+        summary, style = adapter._summary(event)
+        self.assertEqual(style, "rust")
+        self.assertEqual(adapter._subtest_value(summary, "download", "Throughput"), 250.0)
+        self.assertEqual(
+            adapter._subtest_value(summary, "download", "Retransmission"),
+            0.4,
+        )
+
+    def test_iperf3_streams_udp_progress_and_quality(self):
+        adapter = Iperf3Adapter()
+        adapter._version = "3.21"
+        adapter.probe = mock.Mock(
+            return_value=ProbeResult(
+                server=Server(provider="iperf3", name="Local"),
+                latency=3.0,
+                jitter=0.5,
+                samples=[3.0],
+                score=3.0,
+            )
+        )
+
+        def stream(arguments, timeout, engine, callback):
+            reverse = "-R" in arguments
+            interval = {
+                "event": "interval",
+                "data": {
+                    "sum": {
+                        "end": 1.0,
+                        "bits_per_second": (125_000_000 if reverse else 25_000_000),
+                        "jitter_ms": 0.8 if reverse else 0.6,
+                        "lost_percent": 1.5 if reverse else 1.0,
+                    }
+                },
+            }
+            final = {
+                "event": "end",
+                "data": {
+                    "sum_received": {
+                        "bits_per_second": (
+                            120_000_000 if reverse else 24_000_000
+                        ),
+                        "jitter_ms": 0.8 if reverse else 0.6,
+                        "lost_percent": 1.5 if reverse else 1.0,
+                    }
+                },
+            }
+            for event in (interval, final):
+                callback(event)
+            return [interval, final]
+
+        progress = mock.Mock()
+        server = Server(
+            provider="iperf3",
+            name="Lab iperf3",
+            host="iperf.example.test",
+            port=5201,
+            protocol="udp",
+            bandwidth=100,
+            source="custom",
+        )
+        with mock.patch(
+            "speedtest_core.providers.iperf3.stream_json_lines",
+            side_effect=stream,
+        ):
+            result = adapter.run(server, Settings(test_duration=2), progress)
+        self.assertEqual(result.download, 120.0)
+        self.assertEqual(result.upload, 24.0)
+        self.assertEqual(result.packet_loss, 1.5)
+        self.assertEqual(result.packet_loss_method, "iperf3-udp")
+        self.assertEqual(result.jitter, 0.7)
+        self.assertEqual(result.latency_method, "tcp-connect")
+        progress.sample.assert_any_call("download", 125.0, 1.0, 50.0)
+        progress.sample.assert_any_call("upload", 25.0, 1.0, 50.0)
+
+    def test_iperf3_reads_standard_json_result_shape(self):
+        self.assertEqual(
+            Iperf3Adapter._result_sum(
+                {
+                    "end": {
+                        "sum_received": {
+                            "bits_per_second": 10_000_000,
+                            "jitter_ms": 1.5,
+                            "lost_percent": 2.5,
+                        }
+                    }
+                }
+            ),
+            {
+                "bits_per_second": 10_000_000,
+                "jitter_ms": 1.5,
+                "lost_percent": 2.5,
+            },
+        )
+
+    def test_iperf3_accepts_bracketed_ipv6_and_embedded_port(self):
+        server = Server(
+            provider="iperf3",
+            name="IPv6",
+            host="[2001:db8::10]",
+            port=5201,
+        )
+        self.assertEqual(
+            Iperf3Adapter._host_and_port(server),
+            ("2001:db8::10", 5201),
+        )
+        embedded = Server(
+            provider="iperf3",
+            name="Embedded port",
+            host="iperf.example.test:5300",
+        )
+        self.assertEqual(
+            Iperf3Adapter._host_and_port(embedded),
+            ("iperf.example.test", 5300),
+        )
+        embedded_ipv6 = Server(
+            provider="iperf3",
+            name="Embedded IPv6 port",
+            host="[2001:db8::10]:5300",
+        )
+        self.assertEqual(
+            Iperf3Adapter._host_and_port(embedded_ipv6),
+            ("2001:db8::10", 5300),
+        )
+
+    def test_iperf3_custom_hosts_have_distinct_selection_keys(self):
+        first = Server(provider="iperf3", name="One", host="one.example.test", port=5201)
+        second = Server(provider="iperf3", name="Two", host="two.example.test", port=5201)
+        self.assertNotEqual(first.key, second.key)
+        self.assertIn("one.example.test:5201", first.key)
 
     def test_librespeed_preserves_rust_backend_paths(self):
         server = LibreSpeedAdapter._server_from_payload(

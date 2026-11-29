@@ -41,12 +41,74 @@ until completion. Providers that expose streamed progress drive the live
 throughput graph and gauges in real time.
 
 Measurement engines are implementation details. The plugin uses a compatible
-native engine when available and otherwise uses its standard-library fallback;
-operators do not need to select or install an engine from the UI.
+native engine when available and otherwise uses its standard-library fallback.
+Core UI, configuration, model validation, configd APIs, ACL, history, and
+dashboard behavior remain native OPNsense PHP/Python components. A native
+helper engine is used only where its protocol requires sustained high-throughput
+I/O or access to kernel TCP metrics.
+
+Rust is therefore an implementation choice for a standalone measurement
+helper, not an alternative OPNsense framework. Keeping the MVC, models,
+configd actions, ACL, syslog integration, and package lifecycle native makes
+the plugin easy to move into the OPNsense core tree later. A helper should be a
+separate, versioned executable with a documented BSD/Apache-compatible output
+contract; it should not own configuration or OPNsense UI state.
 
 Runtime history is stored under `/var/db/speedtest`. Installing `os-speedtest`
 from the former `os-speedtest-community` package migrates that history while
 the existing OPNsense `speedtest` configuration section remains unchanged.
+Start, completion, and failure events use the OPNsense `speedtest` syslog
+facility and are available through **Reporting > Speedtest > Log File**.
+
+### Provider architecture
+
+| Provider | Discovery | Engine | Measured outputs | Default |
+| --- | --- | --- | --- | --- |
+| Ookla | Official native CLI | Official external CLI | Download, upload, latency, jitter; packet loss when supplied | Enabled |
+| LibreSpeed | Public JSON or custom endpoints | Standard library or optional Rust CLI | HTTP download, upload, latency, jitter | Enabled |
+| Cloudflare | Automatic edge target | Standard library; optional Rust UDP diagnostic | HTTP download/upload; latency; optional UDP/STUN loss | Enabled |
+| M-Lab NDT7 | Locate v2 | Optional official/compatible native NDT7 client | TCP download/upload and minimum RTT; retransmit metadata | Disabled; consent required |
+| iperf3 | Operator-managed only | OPNsense `iperf3` package | TCP download/upload; UDP offered-rate throughput, jitter, packet loss | Disabled |
+
+Each adapter implements the same `status`, `discover`, `probe`, and `run`
+contract and returns the same normalized result fields. The orchestrator owns
+cross-provider probing, target preference, fallback, history, and live progress;
+provider code owns only its wire protocol and output parser.
+
+Adding a provider is intentionally small:
+
+1. Register one `ProviderAdapter` implementation and label.
+2. Declare capabilities and public/custom discovery support.
+3. Add the provider option and only the provider-specific settings needed in the
+   OPNsense model/form.
+4. Parse live/final engine output into `SpeedResult`; do not add a parallel UI or
+   history format.
+5. Add fixtures for discovery, failure, consent, progress, and final output.
+
+The API controllers validate provider tokens and discover enabled adapters from
+configd rather than maintaining duplicate allowlists.
+
+**M-Lab NDT7 is opt-in.** Enabling it requires the explicit acknowledgement
+that M-Lab publishes measurement data and the client IP under its CC0 policy.
+NDT7 target URLs contain short-lived Locate tokens; the plugin persists only
+the hostname/location metadata and obtains fresh tokens for each test. It uses
+one TCP stream, so multi-gigabit results can be lower than multi-stream
+providers. The adapter accepts the official M-Lab Go client's JSON or the
+Apache-licensed Rust `ndt7-client` JSON. The optional installer pins the Rust
+helper, but an upstream distribution can instead package the official Go
+client without changing the adapter. The recommended integration rate is no
+more than four NDT7 runs per day.
+
+**iperf3 has no official public-server catalog.** Its servers are intentionally
+custom targets. TCP mode estimates bidirectional capacity; UDP mode reports
+loss/jitter at the explicitly configured offered rate and is not presented as
+link capacity. The standard OPNsense `iperf3` package supplies the client.
+
+OpenSpeedTest is deliberately not enabled as a public network because it has no
+official CLI/result contract or public discovery API. Its self-hosted HTTP
+layout can be represented as a custom endpoint once a provider-specific
+adapter is desired. Fast.com, Apple responsiveness, and other token-gated,
+browser-dependent, or unmaintained interfaces are not reverse engineered.
 
 ### Cloudflare and Rust
 
@@ -85,7 +147,7 @@ Supported commands:
 | `about` | Return package, runtime, engine, and dependency versions. |
 | `version` | Return the legacy native CLI version response. |
 | `providers` | Return enabled/available networks and capabilities. |
-| `list [network]` | List targets. `network` is `all`, `ookla`, `librespeed`, or `cloudflare`. |
+| `list [network]` | List targets. `network` is `all` or a provider id such as `ookla`, `librespeed`, `cloudflare`, `ndt7`, or `iperf3`. |
 | `discover [network]` | Fetch public targets without running a transfer test. |
 | `run [network] [target]` | Run a test. Omitting both starts automatic cross-network selection. |
 | `progress` | Return current phase, elapsed time, percentage, and available live samples. |
@@ -113,6 +175,7 @@ configctl speedtest about
 configctl speedtest providers
 configctl speedtest serverlist-provider all
 configctl speedtest discover all
+configctl speedtest install-rust
 configctl speedtest run-provider auto auto
 configctl speedtest progress
 configctl speedtest results 1000

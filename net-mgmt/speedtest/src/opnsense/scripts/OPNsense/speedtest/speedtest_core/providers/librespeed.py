@@ -28,6 +28,7 @@ from ..models import ProbeResult, Server, SpeedResult
 class LibreSpeedAdapter(ProviderAdapter):
     provider_id = "librespeed"
     label = "LibreSpeed"
+    capabilities = ("download", "upload", "latency", "jitter")
 
     def __init__(self):
         self.rust_binary = os.environ.get(
@@ -73,6 +74,8 @@ class LibreSpeedAdapter(ProviderAdapter):
                 else "Dependency-free transfer engine"
             ),
             "supportsCustomServers": True,
+            "supportsPublicDiscovery": True,
+            "capabilities": list(self.capabilities),
             "website": "https://librespeed.org/",
             "protocol": "HTTP",
         }

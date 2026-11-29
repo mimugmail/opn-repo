@@ -24,6 +24,7 @@ from ..models import ProbeResult, Server, SpeedResult
 class OoklaAdapter(ProviderAdapter):
     provider_id = "ookla"
     label = "Ookla"
+    capabilities = ("download", "upload", "latency", "jitter", "packet-loss")
 
     def __init__(self):
         self.binary = os.environ.get("OPNSENSE_SPEEDTEST_BIN", "speedtest")
@@ -233,6 +234,8 @@ class OoklaAdapter(ProviderAdapter):
                     else "Native measurement CLI"
                 ),
                 "supportsCustomServers": True,
+                "supportsPublicDiscovery": True,
+                "capabilities": list(self.capabilities),
                 "website": "https://www.speedtest.net/",
                 "protocol": "Native CLI",
             }
@@ -245,6 +248,8 @@ class OoklaAdapter(ProviderAdapter):
                 "client": "",
                 "message": str(exc),
                 "supportsCustomServers": True,
+                "supportsPublicDiscovery": True,
+                "capabilities": list(self.capabilities),
                 "website": "https://www.speedtest.net/",
                 "protocol": "Native CLI",
             }

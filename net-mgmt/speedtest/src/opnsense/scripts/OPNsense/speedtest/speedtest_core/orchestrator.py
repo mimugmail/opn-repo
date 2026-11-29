@@ -76,12 +76,6 @@ class SpeedtestOrchestrator:
             version = status.get("message", "")
             if provider_id == "ookla" and status.get("available"):
                 version = adapter.client()["version"]
-            elif provider_id == "librespeed":
-                rust = adapter.rust_status()
-                version = rust if rust else "Built-in HTTP transfer engine"
-            elif provider_id == "cloudflare":
-                rust = adapter.rust_status()
-                version = rust if rust else "Built-in HTTP transfer engine"
             role_parts = [
                 value
                 for value in (
@@ -90,7 +84,7 @@ class SpeedtestOrchestrator:
                 )
                 if value
             ]
-            if provider_id == "cloudflare" and rust:
+            if provider_id == "cloudflare" and status.get("client") == "rust-diagnostic":
                 role_parts.append("external GPL-3.0 diagnostic")
             components.append(
                 {
@@ -98,8 +92,11 @@ class SpeedtestOrchestrator:
                     "version": version,
                     "website": status.get("website", ""),
                     "status": "available" if status.get("available") else "unavailable",
-                    "required": False,
+                    "required": provider_id == "iperf3",
                     "role": " / ".join(role_parts) or "Measurement network adapter",
+                    "capabilities": status.get("capabilities", []),
+                    "requiresConsent": status.get("requiresConsent", False),
+                    "consented": status.get("consented", True),
                 }
             )
 
@@ -157,6 +154,12 @@ class SpeedtestOrchestrator:
                 warnings.append(f"{provider_id} is disabled")
                 continue
             adapter = self.adapters[provider_id]
+            if not getattr(adapter, "supports_discovery", True):
+                if requested != "all":
+                    warnings.append(
+                        f"{provider_id} uses operator-managed targets and has no public discovery"
+                    )
+                continue
             try:
                 discovered = adapter.discover(self.settings)
             except SpeedtestError as exc:
@@ -205,6 +208,11 @@ class SpeedtestOrchestrator:
             raise ServerNotFoundError(f"Unknown provider: {provider_id}")
         if not self.settings.providers.get(provider_id, False):
             return [], [f"{provider_id} is disabled"]
+        status = self.adapters[provider_id].status(self.settings)
+        if not status.get("enabled"):
+            return [], [status.get("message", f"{provider_id} is unavailable")]
+        if not status.get("available"):
+            return [], [status.get("message", f"{provider_id} is unavailable")]
         configured = self._configured(provider_id, enabled_only=True)
         all_configured = self._configured(provider_id, enabled_only=False)
         has_persisted_records = bool(all_configured)
@@ -317,6 +325,8 @@ class SpeedtestOrchestrator:
             "enabled": server.enabled,
             "available": server.available,
             "selectionName": server.selection_name,
+            "protocol": server.protocol,
+            "bandwidth": server.bandwidth,
         }
         return payload
 
@@ -337,6 +347,8 @@ class SpeedtestOrchestrator:
             "uploadPath": server.upload_path,
             "pingPath": server.ping_path,
             "ipPath": server.ip_path,
+            "protocol": server.protocol,
+            "bandwidth": str(server.bandwidth) if server.bandwidth else "",
             "source": "public",
         }
 
@@ -480,7 +492,12 @@ class SpeedtestOrchestrator:
             )
 
         for server in self._configured(provider_id, enabled_only=True):
-            if server_key in (server.uuid, server.server_id):
+            endpoint = (
+                f"{server.host}:{server.port}"
+                if server.host and server.port
+                else server.host
+            )
+            if server_key in (server.uuid, server.server_id, server.host, endpoint):
                 return server
 
         servers, warnings = self.servers_for_provider(provider_id)

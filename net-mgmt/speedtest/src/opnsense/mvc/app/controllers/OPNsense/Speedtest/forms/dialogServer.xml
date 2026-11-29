@@ -14,7 +14,7 @@
         <id>server.provider</id>
         <label>Network</label>
         <type>dropdown</type>
-        <help>Measurement adapter used for this target.</help>
+        <help>Measurement adapter used for this custom target. M-Lab NDT7 targets are provider-managed and must be refreshed into the public catalog.</help>
         <grid_view>
             <width>8em</width>
         </grid_view>
@@ -56,13 +56,33 @@
         <id>server.baseUrl</id>
         <label>Base URL</label>
         <type>text</type>
-        <help>HTTP(S) origin/path for compatible measurement endpoints. Do not include credentials, a query, or a fragment. Not required for native-CLI target IDs.</help>
+        <help>HTTP(S) origin/path for compatible measurement endpoints. Do not include credentials, a query, or a fragment. Not required for Ookla target IDs or iperf3 hosts.</help>
     </field>
     <field>
         <id>server.host</id>
-        <label>Latency host</label>
+        <label>Host</label>
         <type>text</type>
-        <help>Optional native-CLI target host. Public discovery fills this value automatically.</help>
+        <help>Required for custom iperf3 targets. For all other custom targets, this may hold a discovered or optional latency host without a scheme or path.</help>
+        <grid_view>
+            <visible>false</visible>
+        </grid_view>
+        <advanced>true</advanced>
+    </field>
+    <field>
+        <id>server.protocol</id>
+        <label>Transport</label>
+        <type>dropdown</type>
+        <help>iperf3 mode. UDP measures loss and throughput at the configured offered rate; TCP measures link throughput.</help>
+        <grid_view>
+            <visible>false</visible>
+        </grid_view>
+        <advanced>true</advanced>
+    </field>
+    <field>
+        <id>server.bandwidth</id>
+        <label>UDP offered rate (Mbps)</label>
+        <type>text</type>
+        <help>Fixed iperf3 UDP send rate. Set to zero to use 100 Mbps. Ignored for TCP targets.</help>
         <grid_view>
             <visible>false</visible>
         </grid_view>
@@ -70,9 +90,9 @@
     </field>
     <field>
         <id>server.port</id>
-        <label>Latency port</label>
+        <label>Port</label>
         <type>text</type>
-        <help>Optional TCP port for native-CLI target selection.</help>
+        <help>iperf3 server port (default 5201), or an optional native-CLI target port.</help>
         <grid_view>
             <visible>false</visible>
         </grid_view>

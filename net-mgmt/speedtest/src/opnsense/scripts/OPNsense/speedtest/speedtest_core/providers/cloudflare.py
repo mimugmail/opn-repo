@@ -25,6 +25,7 @@ from ..models import ProbeResult, Server, SpeedResult
 class CloudflareAdapter(ProviderAdapter):
     provider_id = "cloudflare"
     label = "Cloudflare"
+    capabilities = ("download", "upload", "latency", "jitter", "packet-loss")
 
     def __init__(self):
         self.rust_binary = os.environ.get(
@@ -62,6 +63,8 @@ class CloudflareAdapter(ProviderAdapter):
             "client": "rust-diagnostic" if rust_version else "edge-http",
             "message": rust_version or "Automatic global edge network",
             "supportsCustomServers": True,
+            "supportsPublicDiscovery": True,
+            "capabilities": list(self.capabilities),
             "website": "https://speed.cloudflare.com/",
             "protocol": "Edge HTTP + UDP/STUN" if rust_version else "Edge HTTP",
         }

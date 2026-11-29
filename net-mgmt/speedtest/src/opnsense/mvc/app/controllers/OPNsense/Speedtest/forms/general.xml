@@ -18,6 +18,24 @@
         <help>Use the automatic edge target and configured compatible edge endpoints.</help>
     </field>
     <field>
+        <id>speedtest.ndt7Enabled</id>
+        <label>Enable M-Lab NDT7</label>
+        <type>checkbox</type>
+        <help>Use the M-Lab Locate service and optional native NDT7 client. Disabled by default; limit use to four published tests per day.</help>
+    </field>
+    <field>
+        <id>speedtest.ndt7Consent</id>
+        <label>Publish NDT7 results to M-Lab</label>
+        <type>checkbox</type>
+        <help>I understand that NDT7 publishes measurement data and the client IP under M-Lab's CC0 data policy.</help>
+    </field>
+    <field>
+        <id>speedtest.iperf3Enabled</id>
+        <label>Enable custom iperf3 servers</label>
+        <type>checkbox</type>
+        <help>Use operator-managed iperf3 TCP or UDP targets. iperf3 does not provide public discovery.</help>
+    </field>
+    <field>
         <id>speedtest.librespeedListUrl</id>
         <label>HTTP target list URL</label>
         <type>text</type>
@@ -29,6 +47,13 @@
         <label>Automatic edge endpoint</label>
         <type>text</type>
         <help>Origin used for edge download and upload endpoint measurements.</help>
+        <advanced>true</advanced>
+    </field>
+    <field>
+        <id>speedtest.ndt7LocateUrl</id>
+        <label>M-Lab Locate URL</label>
+        <type>text</type>
+        <help>Locate v2 URL for the public NDT7 network.</help>
         <advanced>true</advanced>
     </field>
     <field>

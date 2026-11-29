@@ -17,6 +17,16 @@ class SettingsController extends ApiMutableModelControllerBase
     protected static $internalModelName = 'speedtest';
     protected static $internalModelClass = '\OPNsense\Speedtest\Speedtest';
 
+    protected function setActionHook()
+    {
+        $model = $this->getModel();
+        if ((string)$model->ndt7Enabled === '1' && (string)$model->ndt7Consent !== '1') {
+            throw new UserException(
+                gettext('M-Lab NDT7 requires consent to publish measurement data and the client IP.')
+            );
+        }
+    }
+
     public function searchServerAction()
     {
         return $this->searchServers(null);
@@ -138,8 +148,35 @@ class SettingsController extends ApiMutableModelControllerBase
         if ($provider === 'ookla' && !preg_match('/^\d+$/', $serverId)) {
             throw new UserException(gettext('The native-CLI target id must be numeric.'));
         }
-        if (in_array($provider, ['librespeed', 'cloudflare'], true) && $baseUrl === '') {
+        if (!in_array($provider, ['ookla', 'iperf3'], true) && $baseUrl === '') {
             throw new UserException(gettext('A custom HTTP server requires a base URL.'));
+        }
+        if ($provider === 'iperf3' && trim((string)$node->host) === '') {
+            throw new UserException(gettext('A custom iperf3 target requires a host.'));
+        }
+        if ($provider === 'ndt7') {
+            throw new UserException(
+                gettext('M-Lab NDT7 targets are provider-managed and must be discovered automatically.')
+            );
+        }
+        if (
+            $provider === 'iperf3' &&
+            (
+                str_contains((string)$node->host, '/') ||
+                str_contains((string)$node->host, '\\') ||
+                preg_match('/\s/', (string)$node->host)
+            )
+        ) {
+            throw new UserException(gettext('The iperf3 host must not contain a scheme, path, or whitespace.'));
+        }
+        if (
+            $provider !== 'iperf3' &&
+            (
+                (string)$node->protocol !== 'tcp' ||
+                (int)(string)$node->bandwidth !== 0
+            )
+        ) {
+            throw new UserException(gettext('Transport mode and offered rate are specific to iperf3 targets.'));
         }
         if ($baseUrl !== '') {
             $parts = parse_url($baseUrl);
@@ -194,12 +231,30 @@ class SettingsController extends ApiMutableModelControllerBase
             return ['error' => gettext('A POST request is required')];
         }
         $provider = strtolower((string)$provider);
-        if (!in_array($provider, ['all', 'ookla', 'librespeed', 'cloudflare'], true)) {
+        if ($provider !== 'all' && !$this->isProviderToken($provider)) {
             return ['error' => gettext('Invalid provider')];
         }
 
         $model = $this->getModel();
         $serverField = $model->getNodeByReference('servers.server');
+        $providerStatus = json_decode(
+            trim((new Backend())->configdRun('speedtest providers')),
+            true
+        );
+        $providerState = [];
+        $publicProviderState = [];
+        foreach (($providerStatus['providers'] ?? []) as $status) {
+            $providerId = strtolower((string)($status['id'] ?? ''));
+            if ($this->isProviderToken($providerId)) {
+                $providerState[$providerId] = !empty($status['enabled']);
+                if (!empty($status['supportsPublicDiscovery'])) {
+                    $publicProviderState[$providerId] = !empty($status['enabled']);
+                }
+            }
+        }
+        if ($provider !== 'all' && !isset($providerState[$provider])) {
+            return ['error' => gettext('Invalid provider')];
+        }
         if ((string)$automatic === '1') {
             if ((string)$model->autoRefresh !== '1') {
                 return [
@@ -209,16 +264,7 @@ class SettingsController extends ApiMutableModelControllerBase
                     'warnings' => []
                 ];
             }
-            $providerFields = [
-                'ookla' => 'ooklaEnabled',
-                'librespeed' => 'librespeedEnabled',
-                'cloudflare' => 'cloudflareEnabled'
-            ];
-            $publicCounts = [
-                'ookla' => 0,
-                'librespeed' => 0,
-                'cloudflare' => 0
-            ];
+            $publicCounts = array_fill_keys(array_keys($publicProviderState), 0);
             foreach ($serverField->iterateItems() as $node) {
                 $nodeProvider = strtolower((string)$node->provider);
                 if ((string)$node->source === 'public' && isset($publicCounts[$nodeProvider])) {
@@ -227,11 +273,11 @@ class SettingsController extends ApiMutableModelControllerBase
             }
             $missingTargets = false;
             $enabledProviders = 0;
-            foreach ($providerFields as $providerId => $fieldName) {
+            foreach ($publicProviderState as $providerId => $enabled) {
                 if ($provider !== 'all' && $provider !== $providerId) {
                     continue;
                 }
-                if ((string)$model->{$fieldName} !== '1') {
+                if (!$enabled) {
                     continue;
                 }
                 ++$enabledProviders;
@@ -293,7 +339,7 @@ class SettingsController extends ApiMutableModelControllerBase
                 continue;
             }
             $record['provider'] = strtolower((string)($record['provider'] ?? ''));
-            if (!in_array($record['provider'], ['ookla', 'librespeed', 'cloudflare'], true)) {
+            if (!isset($providerState[$record['provider']])) {
                 continue;
             }
             $record['source'] = 'public';
@@ -349,5 +395,10 @@ class SettingsController extends ApiMutableModelControllerBase
         $saved['warnings'] = $payload['warnings'] ?? [];
         $saved['validations'] = array_merge($saved['validations'] ?? [], $imported['validations']);
         return $saved;
+    }
+
+    private function isProviderToken(string $provider): bool
+    {
+        return preg_match('/^[a-z][a-z0-9_-]{0,31}$/', $provider) === 1;
     }
 }

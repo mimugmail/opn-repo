@@ -34,7 +34,7 @@ class ServiceController extends ApiControllerBase
             return (new Backend())->configdRun('speedtest serverlist');
         }
         $provider = strtolower(trim((string)$provider));
-        if (!in_array($provider, ['all', 'ookla', 'librespeed', 'cloudflare'], true)) {
+        if ($provider !== 'all' && !$this->isProviderToken($provider)) {
             return ['error' => sprintf(gettext('%s is not a valid provider'), $provider)];
         }
         return (new Backend())->configdpRun('speedtest serverlist-provider', [$provider]);
@@ -51,7 +51,7 @@ class ServiceController extends ApiControllerBase
             $server = $provider;
             $provider = 'ookla';
         }
-        if (!in_array($provider, ['auto', 'ookla', 'librespeed', 'cloudflare'], true)) {
+        if ($provider !== 'auto' && !$this->isProviderToken($provider)) {
             return ['error' => sprintf(gettext('%s is not a valid provider'), $provider)];
         }
         if ($server === '') {
@@ -66,6 +66,11 @@ class ServiceController extends ApiControllerBase
             false,
             300
         );
+    }
+
+    private function isProviderToken(string $provider): bool
+    {
+        return preg_match('/^[a-z][a-z0-9_-]{0,31}$/', $provider) === 1;
     }
 
     public function showstatAction()

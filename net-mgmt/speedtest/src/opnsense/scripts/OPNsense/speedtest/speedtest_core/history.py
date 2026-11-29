@@ -113,6 +113,11 @@ def append_result(result: Dict) -> None:
                 "server": result.get("serverDetails", {}),
                 "network": result.get("network", {}),
                 "selection": result.get("selection", {}),
+                "methods": {
+                    "latency": result.get("latencyMethod", ""),
+                    "jitter": result.get("jitterMethod", ""),
+                    "packetLoss": result.get("packetLossMethod", ""),
+                },
                 "samples": result.get("samples", []),
                 "warnings": result.get("warnings", []),
             },

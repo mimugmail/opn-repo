@@ -8,12 +8,15 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
-from .models import Server
+from .models import PROVIDER_LABELS, Server
 
 
 DEFAULT_CONFIG_PATH = "/conf/config.xml"
 DEFAULT_LIBRESPEED_LIST_URL = "https://librespeed.org/backend-servers/servers.json"
 DEFAULT_CLOUDFLARE_BASE_URL = "https://speed.cloudflare.com"
+DEFAULT_NDT7_LOCATE_URL = (
+    "https://locate.measurementlab.net/v2/nearest/ndt/ndt7"
+)
 
 
 def parse_boolean(value: Optional[str], default: bool) -> bool:
@@ -73,10 +76,18 @@ def normalize_http_url(
 @dataclass
 class Settings:
     providers: Dict[str, bool] = field(
-        default_factory=lambda: {"ookla": True, "librespeed": True, "cloudflare": True}
+        default_factory=lambda: {
+            "ookla": True,
+            "librespeed": True,
+            "cloudflare": True,
+            "ndt7": False,
+            "iperf3": False,
+        }
     )
     librespeed_list_url: str = DEFAULT_LIBRESPEED_LIST_URL
     cloudflare_base_url: str = DEFAULT_CLOUDFLARE_BASE_URL
+    ndt7_locate_url: str = DEFAULT_NDT7_LOCATE_URL
+    ndt7_consent: bool = False
     auto_refresh: bool = True
     refresh_interval: int = 1440
     last_refresh: int = 0
@@ -108,7 +119,7 @@ def load_settings(config_path: Optional[str] = None) -> Settings:
     if node is None:
         return settings
 
-    for provider in ("ookla", "librespeed", "cloudflare"):
+    for provider in PROVIDER_LABELS:
         field_name = provider + "Enabled"
         settings.providers[provider] = parse_boolean(
             node.findtext(field_name), settings.providers[provider]
@@ -122,6 +133,12 @@ def load_settings(config_path: Optional[str] = None) -> Settings:
     settings.cloudflare_base_url = normalize_http_url(
         child_text(node, "cloudflareBaseUrl"), DEFAULT_CLOUDFLARE_BASE_URL
     )
+    settings.ndt7_locate_url = normalize_http_url(
+        child_text(node, "ndt7LocateUrl"),
+        DEFAULT_NDT7_LOCATE_URL,
+        allow_query=True,
+    )
+    settings.ndt7_consent = parse_boolean(node.findtext("ndt7Consent"), False)
     settings.auto_refresh = parse_boolean(node.findtext("autoRefresh"), True)
     settings.refresh_interval = parse_int(node, "refreshInterval", 1440, 60, 525600)
     settings.last_refresh = parse_int(node, "lastRefresh", 0, 0, 4102444800)
@@ -159,6 +176,8 @@ def load_settings(config_path: Optional[str] = None) -> Settings:
                 upload_path=child_text(server_node, "uploadPath"),
                 ping_path=child_text(server_node, "pingPath"),
                 ip_path=child_text(server_node, "ipPath"),
+                protocol=child_text(server_node, "protocol", "tcp").lower(),
+                bandwidth=parse_int(server_node, "bandwidth", 0, 0, 1_000_000),
                 source=child_text(server_node, "source", "custom"),
             )
         )
