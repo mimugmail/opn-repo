@@ -51,8 +51,13 @@ remove_legacy_python_client() {
 }
 
 install_native_client() {
-  if pkg info -e speedtest >/dev/null 2>&1; then
-    echo "The official Speedtest CLI is already installed."
+  existing_client=$(
+    command -v speedtest 2>/dev/null ||
+      command -v speedtest-cli 2>/dev/null ||
+      true
+  )
+  if [ -n "${existing_client}" ] && "${existing_client}" --version >/dev/null 2>&1; then
+    echo "A compatible Speedtest.net client is already installed; preserving it."
     return 0
   fi
   OOKLA_URL=$(

@@ -990,14 +990,14 @@
                     </button>
                 </section>
                 <section id="speedtest-provider-settings-ookla" data-provider-settings="ookla">
-                    <h3>Ookla</h3>
+                    <h3>Speedtest.net (Ookla)</h3>
                     <p class="provider-subtitle" id="speedtest-provider-description-ookla"></p>
                     <div class="opn-provider-links" id="speedtest-provider-links-ookla"></div>
                     {{ partial("layout_partials/base_form", ['fields':providerForms['ookla'], 'id':'frm_speedtest_provider_ookla']) }}
                     <button class="btn btn-default opn-provider-save speedtest-provider-save"
                             type="button" data-provider="ookla"
                             data-form-id="frm_speedtest_provider_ookla">
-                        {{ lang._('Save Ookla') }}
+                        {{ lang._('Save Speedtest.net (Ookla)') }}
                     </button>
                 </section>
                 <section id="speedtest-provider-settings-ndt7" data-provider-settings="ndt7">

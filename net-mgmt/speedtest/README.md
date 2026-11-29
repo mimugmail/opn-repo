@@ -4,7 +4,7 @@ Speedtest measures WAN download, upload, latency, jitter, and target quality
 through interchangeable public and custom measurement networks. The interface
 provides provider-first labels:
 
-- Ookla
+- Speedtest.net (Ookla)
 - LibreSpeed
 - Cloudflare
 
@@ -44,9 +44,11 @@ The UI, MVC controllers, configuration model, validation, configd actions, ACL,
 syslog integration, history, scheduling, and orchestration use OPNsense-standard
 PHP and Python code. HTTP/WebSocket adapters use the Python standard library.
 The only external measurement executables are optional provider packages:
-the official Ookla CLI and OPNsense's `iperf3` package. Neither is required to
-install `os-speedtest`. Pre-existing packages are reused without changing
-their ownership. Packages installed through Speedtest are marked in the
+the Speedtest.net/Ookla CLI and OPNsense's `iperf3` package. Neither is
+required to install `os-speedtest`. A compatible pre-existing `speedtest` or
+`speedtest-cli` is reused without changing its ownership; the adapter
+selects the official or legacy command/JSON format from `--version` output.
+Packages installed through Speedtest are marked in the
 plugin's private data directory; when a provider is disabled, the UI offers
 safe removal only for a package Speedtest installed itself. Use that action
 before uninstalling the plugin if the provider package is no longer wanted.
@@ -68,7 +70,7 @@ data.
 
 | Provider | Discovery | Engine | Measured outputs | Default |
 | --- | --- | --- | --- | --- |
-| Ookla | Official native CLI | Optional official CLI, installed on demand | Download, upload, latency, jitter; packet loss when supplied | Disabled; consent required |
+| Speedtest.net (Ookla) | Official or compatible legacy CLI | Optional CLI, installed on demand | Download, upload, latency, jitter; packet loss when supplied | Disabled; consent required |
 | LibreSpeed | Public JSON or custom endpoints | OPNsense Python standard library | HTTP download, upload, latency, jitter | Enabled |
 | Cloudflare | Automatic edge target | OPNsense Python standard library | HTTP download/upload; latency; packet loss not supplied | Enabled |
 | M-Lab NDT7 | Locate v2 | OPNsense Python TLS/WebSocket client | TCP download/upload and minimum RTT; retransmit metadata | Disabled; consent required |
@@ -77,9 +79,10 @@ data.
 Provider cards link to each operator's site, source, policy, and terms. The
 plugin deliberately surfaces trust and data-flow differences:
 
-- Ookla's proprietary CLI EULA is personal/non-commercial and restricts use
-  on routers or other non-personal network devices. It is off by default and
-  requires an explicit operator acknowledgement.
+- Speedtest.net/Ookla's proprietary CLI EULA is personal/non-commercial and
+  restricts use on routers or other non-personal network devices. It is off
+  by default and requires an explicit operator acknowledgement. A compatible
+  older FreeBSD `speedtest-cli` remains usable when it is already installed.
 - LibreSpeed is LGPL software, but public servers are independently operated;
   the plugin does not enable telemetry or result sharing.
 - Cloudflare's service page documents IP truncation and anonymized measurement

@@ -37,7 +37,7 @@
             <OptionValues>
                 <cloudflare>Cloudflare</cloudflare>
                 <librespeed>LibreSpeed</librespeed>
-                <ookla>Ookla</ookla>
+                <ookla>Speedtest.net (Ookla)</ookla>
                 <ndt7>M-Lab NDT7</ndt7>
                 <iperf3>iperf3</iperf3>
             </OptionValues>
@@ -128,7 +128,7 @@
                     <OptionValues>
                         <cloudflare>Cloudflare</cloudflare>
                         <librespeed>LibreSpeed</librespeed>
-                        <ookla>Ookla</ookla>
+                        <ookla>Speedtest.net (Ookla)</ookla>
                         <ndt7>M-Lab NDT7</ndt7>
                         <iperf3>iperf3</iperf3>
                     </OptionValues>

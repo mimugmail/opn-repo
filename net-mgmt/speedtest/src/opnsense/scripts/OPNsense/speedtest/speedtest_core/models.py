@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 PROVIDER_LABELS = {
     "cloudflare": "Cloudflare",
     "librespeed": "LibreSpeed",
-    "ookla": "Ookla",
+    "ookla": "Speedtest.net (Ookla)",
     "ndt7": "M-Lab NDT7",
     "iperf3": "iperf3",
 }

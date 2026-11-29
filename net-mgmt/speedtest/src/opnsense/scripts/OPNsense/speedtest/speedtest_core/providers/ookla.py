@@ -7,6 +7,7 @@ import math
 import os
 import queue
 import re
+import shutil
 import socket
 import statistics
 import subprocess
@@ -23,7 +24,7 @@ from ..models import ProbeResult, Server, SpeedResult
 
 class OoklaAdapter(ProviderAdapter):
     provider_id = "ookla"
-    label = "Ookla"
+    label = "Speedtest.net (Ookla)"
     capabilities = ("download", "upload", "latency", "jitter", "packet-loss")
     profile = {
         "operator": "Ookla, LLC (Accenture company)",
@@ -48,7 +49,12 @@ class OoklaAdapter(ProviderAdapter):
     }
 
     def __init__(self):
-        self.binary = os.environ.get("OPNSENSE_SPEEDTEST_BIN", "speedtest")
+        self.binary = (
+            os.environ.get("OPNSENSE_SPEEDTEST_BIN")
+            or shutil.which("speedtest")
+            or shutil.which("speedtest-cli")
+            or "speedtest"
+        )
         self._client_cache = None
 
     def _command(self, arguments, timeout: int = 30) -> subprocess.CompletedProcess:

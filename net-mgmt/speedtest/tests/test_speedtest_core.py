@@ -39,6 +39,53 @@ from speedtest_core.websocket import WebSocket, WebSocketClosed  # noqa: E402
 
 
 class InterfaceRenderingTests(unittest.TestCase):
+    def test_existing_legacy_speedtest_client_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "bin"
+            binary.mkdir()
+            pkg_log = root / "pkg.log"
+            curl_log = root / "curl.log"
+            (binary / "speedtest-cli").write_text(
+                "#!/bin/sh\n"
+                "echo 'speedtest-cli 2.1.3'\n",
+                encoding="utf-8",
+            )
+            (binary / "pkg").write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$*\" >> \"$PKG_LOG\"\n"
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            (binary / "curl").write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$*\" >> \"$CURL_LOG\"\n"
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            for name in ("speedtest-cli", "pkg", "curl"):
+                (binary / name).chmod(0o755)
+            completed = subprocess.run(
+                [
+                    "/bin/sh",
+                    str(SCRIPT_ROOT / "install_speedtest.sh"),
+                    "ookla",
+                ],
+                env=dict(
+                    os.environ,
+                    PATH=f"{binary}:{os.environ['PATH']}",
+                    PKG_LOG=str(pkg_log),
+                    CURL_LOG=str(curl_log),
+                ),
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            self.assertIn("compatible Speedtest.net client", completed.stdout)
+            self.assertFalse(pkg_log.exists())
+            self.assertFalse(curl_log.exists())
+
     def test_optional_package_removal_only_touches_managed_packages(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -360,7 +407,7 @@ class ProviderParsingTests(unittest.TestCase):
         connection.close()
 
     def test_provider_labels_put_network_name_before_connection_type(self):
-        self.assertEqual(PROVIDER_LABELS["ookla"], "Ookla")
+        self.assertEqual(PROVIDER_LABELS["ookla"], "Speedtest.net (Ookla)")
         self.assertEqual(PROVIDER_LABELS["librespeed"], "LibreSpeed")
         self.assertEqual(PROVIDER_LABELS["cloudflare"], "Cloudflare")
         self.assertEqual(PROVIDER_LABELS["ndt7"], "M-Lab NDT7")
@@ -868,6 +915,67 @@ class ProviderParsingTests(unittest.TestCase):
         self.assertEqual(servers[0].name, "Example Networks")
         self.assertEqual(servers[0].location, "London")
         self.assertEqual(servers[0].country, "United Kingdom")
+
+    def test_ookla_adapter_discovers_the_legacy_binary_name(self):
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch(
+            "speedtest_core.providers.ookla.shutil.which",
+            side_effect=["", "/usr/local/bin/speedtest-cli"],
+        ):
+            adapter = OoklaAdapter()
+        self.assertEqual(adapter.binary, "/usr/local/bin/speedtest-cli")
+
+    def test_legacy_ookla_json_result_uses_the_common_result_format(self):
+        adapter = OoklaAdapter()
+        adapter._client_cache = {
+            "id": "legacy",
+            "version": "speedtest-cli 2.1.3",
+            "official": False,
+        }
+        payload = {
+            "timestamp": "2026-11-29T00:00:00Z",
+            "client": {
+                "ip": "192.0.2.10",
+                "isp": "Example ISP",
+                "internal_ip": "192.0.2.100",
+            },
+            "server": {
+                "id": 12345,
+                "sponsor": "Legacy Networks",
+                "name": "London",
+                "country": "United Kingdom",
+                "host": "speed.example.test:8080",
+                "url": "http://speed.example.test:8080/speedtest/upload.php",
+                "d": 12.5,
+                "latency": 9.0,
+                "lat": 51.5074,
+                "lon": -0.1278,
+            },
+            "ping": 10.5,
+            "packetLoss": 0.4,
+            "download": 100_000_000,
+            "upload": 20_000_000,
+            "share": "https://www.speedtest.net/result/12345.png",
+            "bytes_sent": 5_000_000,
+            "bytes_received": 25_000_000,
+        }
+        with mock.patch.object(
+            adapter,
+            "_command",
+            return_value=mock.Mock(stdout=json.dumps(payload)),
+        ) as command:
+            result = adapter.run(
+                Server(provider="ookla", name="Legacy", server_id="12345"),
+                Settings(ookla_consent=True),
+            )
+        output = result.as_dict()
+        self.assertEqual(command.call_args.args[0], ["--json", "--share", "--server", "12345"])
+        self.assertEqual(output["download"], 100.0)
+        self.assertEqual(output["upload"], 20.0)
+        self.assertEqual(output["latency"], 10.5)
+        self.assertEqual(output["clientip"], "192.0.2.10")
+        self.assertNotIn("internal_ip", output["client"])
+        self.assertEqual(output["serverDetails"]["host"], "speed.example.test:8080")
+        self.assertEqual(output["link"], "https://www.speedtest.net/result/12345")
 
     def test_official_ookla_output_uses_bytes_per_second_and_normalizes_server(self):
         adapter = OoklaAdapter()
