@@ -1,0 +1,5 @@
+<menu>
+  <Reporting>
+    <Speedtest cssClass="fa fa-tachometer-alt fa-fw" VisibleName="Speedtest" url="/ui/speedtest"/>
+  </Reporting>
+</menu>
