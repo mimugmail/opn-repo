@@ -15,7 +15,7 @@ import time
 from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
-from .base import ProviderAdapter
+from .base import package_managed_by_plugin, ProviderAdapter
 from ..config import Settings
 from ..errors import ProviderUnavailableError
 from ..models import ProbeResult, Server, SpeedResult
@@ -235,6 +235,9 @@ class OoklaAdapter(ProviderAdapter):
                 ),
                 "supportsCustomServers": True,
                 "supportsPublicDiscovery": True,
+                "optionalPackage": "speedtest",
+                "optionalManaged": package_managed_by_plugin("speedtest"),
+                "installProvider": self.provider_id,
                 "capabilities": list(self.capabilities),
                 "website": "https://www.speedtest.net/",
                 "protocol": "Native CLI",
@@ -249,6 +252,9 @@ class OoklaAdapter(ProviderAdapter):
                 "message": str(exc),
                 "supportsCustomServers": True,
                 "supportsPublicDiscovery": True,
+                "optionalPackage": "speedtest",
+                "optionalManaged": package_managed_by_plugin("speedtest"),
+                "installProvider": self.provider_id,
                 "capabilities": list(self.capabilities),
                 "website": "https://www.speedtest.net/",
                 "protocol": "Native CLI",

@@ -43,25 +43,36 @@ throughput graph and gauges in real time.
 The UI, MVC controllers, configuration model, validation, configd actions, ACL,
 syslog integration, history, scheduling, and orchestration use OPNsense-standard
 PHP and Python code. HTTP/WebSocket adapters use the Python standard library.
-The only external measurement executables are providers' own packaged tools:
-the official Ookla CLI and OPNsense's `iperf3` package. No language toolchain
-or separately compiled helper is required or installed.
+The only external measurement executables are optional provider packages:
+the official Ookla CLI and OPNsense's `iperf3` package. Neither is required to
+install `os-speedtest`. Pre-existing packages are reused without changing
+their ownership. Packages installed through Speedtest are marked in the
+plugin's private data directory; when a provider is disabled, the UI offers
+safe removal only for a package Speedtest installed itself. Use that action
+before uninstalling the plugin if the provider package is no longer wanted.
 
 Runtime history is stored under `/var/db/speedtest`. Installing `os-speedtest`
 from the former `os-speedtest-community` package migrates that history while
 the existing OPNsense `speedtest` configuration section remains unchanged.
 Start, completion, and failure events use the OPNsense `speedtest` syslog
 facility and are available through **Reporting > Speedtest > Log File**.
+Following OPNsense package behavior, operator configuration, history, and
+logs survive upgrades or a normal uninstall so reinstalling does not erase
+measurements. Ephemeral progress/lock files are removed during deinstall, and
+the existing **Clear history** action provides an explicit data purge. Optional
+provider packages are operator-owned system packages and follow the normal
+OPNsense package lifecycle rather than being silently removed with plugin
+data.
 
 ### Provider architecture
 
 | Provider | Discovery | Engine | Measured outputs | Default |
 | --- | --- | --- | --- | --- |
-| Ookla | Official native CLI | Official external CLI | Download, upload, latency, jitter; packet loss when supplied | Enabled |
+| Ookla | Official native CLI | Optional official CLI, installed on demand | Download, upload, latency, jitter; packet loss when supplied | Enabled |
 | LibreSpeed | Public JSON or custom endpoints | OPNsense Python standard library | HTTP download, upload, latency, jitter | Enabled |
 | Cloudflare | Automatic edge target | OPNsense Python standard library | HTTP download/upload; latency; packet loss not supplied | Enabled |
 | M-Lab NDT7 | Locate v2 | OPNsense Python TLS/WebSocket client | TCP download/upload and minimum RTT; retransmit metadata | Disabled; consent required |
-| iperf3 | Operator-managed only | OPNsense `iperf3` package | TCP download/upload; UDP offered-rate throughput, jitter, packet loss | Disabled |
+| iperf3 | Operator-managed only | Optional OPNsense `iperf3` package, installed on demand | TCP download/upload; UDP offered-rate throughput, jitter, packet loss | Disabled |
 
 Each adapter implements the same `status`, `discover`, `probe`, and `run`
 contract and returns the same normalized result fields. The orchestrator owns
@@ -93,7 +104,8 @@ integration rate is no more than four NDT7 runs per day.
 **iperf3 has no official public-server catalog.** Its servers are intentionally
 custom targets. TCP mode estimates bidirectional capacity; UDP mode reports
 loss/jitter at the explicitly configured offered rate and is not presented as
-link capacity. The standard OPNsense `iperf3` package supplies the client.
+link capacity. The optional OPNsense `iperf3` package supplies the client and
+is installed only after the operator enables it and requests installation.
 
 OpenSpeedTest is deliberately not enabled as a public network because it has no
 official CLI/result contract or public discovery API. Its self-hosted HTTP
@@ -157,6 +169,8 @@ configctl speedtest about
 configctl speedtest providers
 configctl speedtest serverlist-provider all
 configctl speedtest discover all
+configctl speedtest install-provider iperf3
+configctl speedtest remove-provider remove-iperf3
 configctl speedtest run-provider auto auto
 configctl speedtest progress
 configctl speedtest results 1000

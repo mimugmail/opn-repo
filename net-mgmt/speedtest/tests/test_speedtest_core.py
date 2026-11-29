@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -36,6 +37,67 @@ from speedtest_core.websocket import WebSocket, WebSocketClosed  # noqa: E402
 
 
 class InterfaceRenderingTests(unittest.TestCase):
+    def test_optional_package_removal_only_touches_managed_packages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "bin"
+            managed = root / "managed"
+            binary.mkdir()
+            managed.mkdir()
+            (managed / "iperf3").touch()
+            log = root / "pkg.log"
+            fake_pkg = binary / "pkg"
+            fake_pkg.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$*\" >> \"$PKG_LOG\"\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake_pkg.chmod(0o755)
+            environment = dict(os.environ)
+            environment.update(
+                {
+                    "PATH": f"{binary}:{environment['PATH']}",
+                    "PKG_LOG": str(log),
+                    "OPNSENSE_SPEEDTEST_MANAGED_PACKAGES": str(managed),
+                }
+            )
+            subprocess.run(
+                [
+                    "/bin/sh",
+                    str(
+                        SCRIPT_ROOT
+                        / "install_speedtest.sh"
+                    ),
+                    "remove-iperf3",
+                ],
+                env=environment,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            self.assertFalse((managed / "iperf3").exists())
+            self.assertIn("delete -y iperf3", log.read_text(encoding="utf-8"))
+            log.unlink()
+            unmanaged = root / "unmanaged"
+            unmanaged.mkdir()
+            environment["OPNSENSE_SPEEDTEST_MANAGED_PACKAGES"] = str(unmanaged)
+            completed = subprocess.run(
+                [
+                    "/bin/sh",
+                    str(SCRIPT_ROOT / "install_speedtest.sh"),
+                    "remove-iperf3",
+                ],
+                env=environment,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            self.assertIn("preserving the existing package", completed.stdout)
+            self.assertFalse(log.exists())
+
     def test_opnsense_plugin_uses_canonical_service_identity(self):
         makefile = (PLUGIN_ROOT / "Makefile").read_text(encoding="utf-8")
         menu = (
@@ -54,7 +116,7 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn('url="/ui/diagnostics/log/speedtest"', menu)
         self.assertIn('class="fa fa-tachometer-alt fa-fw opn-speedtest-mark"', view)
         self.assertNotIn("<svg class=\"opn-speedtest-mark\"", view)
-        self.assertIn("PLUGIN_DEPENDS=\t\tiperf3", makefile)
+        self.assertNotIn("PLUGIN_DEPENDS", makefile)
         installer = (
             PLUGIN_ROOT
             / "src/opnsense/scripts/OPNsense/speedtest/install_speedtest.sh"
@@ -65,6 +127,16 @@ class InterfaceRenderingTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertNotIn("cargo ", installer)
         self.assertNotIn("[install-rust]", actions)
+        self.assertIn("[install-provider]", actions)
+        self.assertIn("pkg install -y iperf3", installer)
+        self.assertIn("pkg add -f", installer)
+        self.assertIn("remove-iperf3", installer)
+        self.assertIn("remove-ookla", installer)
+        deinstall = (PLUGIN_ROOT / "+POST_DEINSTALL.post").read_text(encoding="utf-8")
+        self.assertIn("PKG_UPGRADE", deinstall)
+        self.assertIn("/var/run/opnsense-speedtest-progress.json", deinstall)
+        self.assertNotIn("rm -rf /var/db/speedtest\n", deinstall)
+        self.assertIn("/var/db/speedtest/managed-packages", deinstall)
         syslog = (
             PLUGIN_ROOT
             / "src/etc/inc/plugins.inc.d/speedtest.inc"
@@ -98,6 +170,8 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn('speedtestSetGaugeNumber("upload"', view)
         self.assertIn('speedtestSetGaugeNumber("latency"', view)
         self.assertIn("speedtestRenderResult(data.result)", view)
+        self.assertIn('"installprovider"', view)
+        self.assertIn("removeprovider", view)
 
 
 class ConfigTests(unittest.TestCase):
@@ -280,6 +354,34 @@ class ProviderParsingTests(unittest.TestCase):
         self.assertFalse(settings.providers["ndt7"])
         self.assertFalse(settings.providers["iperf3"])
         self.assertFalse(settings.ndt7_consent)
+
+    def test_optional_provider_packages_are_not_plugin_dependencies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            managed = Path(directory)
+            (managed / "iperf3").touch()
+            with mock.patch.dict(
+                os.environ,
+                {"OPNSENSE_SPEEDTEST_MANAGED_PACKAGES": str(managed)},
+            ):
+                settings = Settings()
+                settings.providers["iperf3"] = True
+                adapter = Iperf3Adapter()
+                adapter._version = ""
+                iperf = adapter.status(settings)
+                self.assertFalse(iperf["available"])
+                self.assertEqual(iperf["optionalPackage"], "iperf3")
+                self.assertEqual(iperf["installProvider"], "iperf3")
+                self.assertTrue(iperf["optionalManaged"])
+                ookla = OoklaAdapter()
+                ookla._client_cache = {
+                    "id": "official",
+                    "version": "Speedtest by Ookla 1.2.0",
+                    "official": True,
+                }
+                status = ookla.status(settings)
+                self.assertEqual(status["optionalPackage"], "speedtest")
+                self.assertEqual(status["installProvider"], "ookla")
+                self.assertFalse(status["optionalManaged"])
 
     def test_provider_registry_exposes_all_adapters(self):
         self.assertEqual(

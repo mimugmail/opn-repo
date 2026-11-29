@@ -12,7 +12,7 @@ import time
 from typing import Dict, List
 from urllib.parse import urlsplit
 
-from .base import ProviderAdapter
+from .base import package_managed_by_plugin, ProviderAdapter
 from ..config import Settings
 from ..errors import ProviderUnavailableError
 from ..models import ProbeResult, Server, SpeedResult
@@ -67,6 +67,9 @@ class Iperf3Adapter(ProviderAdapter):
             "supportsCustomServers": True,
             "supportsPublicDiscovery": False,
             "requiresConsent": False,
+            "optionalPackage": "iperf3",
+            "optionalManaged": package_managed_by_plugin("iperf3"),
+            "installProvider": self.provider_id,
             "capabilities": list(self.capabilities),
             "website": "https://software.es.net/iperf/",
             "protocol": "TCP / UDP",

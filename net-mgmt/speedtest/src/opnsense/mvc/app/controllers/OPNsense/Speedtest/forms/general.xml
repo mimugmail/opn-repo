@@ -3,7 +3,7 @@
         <id>speedtest.ooklaEnabled</id>
         <label>Enable public CLI network</label>
         <type>checkbox</type>
-        <help>Use targets exposed by the optional native public-network CLI.</help>
+        <help>Use targets exposed by the optional official public-network CLI. Speedtest offers a one-click automatic package installation when the client is unavailable.</help>
     </field>
     <field>
         <id>speedtest.librespeedEnabled</id>
@@ -33,7 +33,7 @@
         <id>speedtest.iperf3Enabled</id>
         <label>Enable custom iperf3 servers</label>
         <type>checkbox</type>
-        <help>Use operator-managed iperf3 TCP or UDP targets. iperf3 does not provide public discovery.</help>
+        <help>Use operator-managed iperf3 TCP or UDP targets. The iperf3 package is installed only on request; it is not a plugin dependency and provides no public discovery.</help>
     </field>
     <field>
         <id>speedtest.librespeedListUrl</id>

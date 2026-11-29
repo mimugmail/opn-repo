@@ -23,6 +23,26 @@
 
 set -eu
 
+MANAGED_PACKAGE_DIR=${OPNSENSE_SPEEDTEST_MANAGED_PACKAGES:-/var/db/speedtest/managed-packages}
+
+mark_managed_package() {
+  mkdir -p "${MANAGED_PACKAGE_DIR}"
+  touch "${MANAGED_PACKAGE_DIR}/$1"
+}
+
+remove_managed_package() {
+  marker="${MANAGED_PACKAGE_DIR}/$1"
+  if [ ! -f "${marker}" ]; then
+    echo "$1 was not installed by Speedtest; preserving the existing package."
+    return 0
+  fi
+  if pkg info -e "$1" >/dev/null 2>&1; then
+    pkg delete -y "$1"
+  fi
+  rm -f "${marker}"
+  rmdir "${MANAGED_PACKAGE_DIR}" 2>/dev/null || true
+}
+
 remove_legacy_python_client() {
   pkg info -x '^py3[0-9]+-speedtest-cli-' 2>/dev/null |
     while IFS= read -r package; do
@@ -31,6 +51,10 @@ remove_legacy_python_client() {
 }
 
 install_native_client() {
+  if pkg info -e speedtest >/dev/null 2>&1; then
+    echo "The official Speedtest CLI is already installed."
+    return 0
+  fi
   OOKLA_URL=$(
     curl -fsSL "https://www.speedtest.net/apps/cli" |
       xmllint --html --xpath "string(//*[@id='freebsd']/pre/code[7]/text())" - 2>/dev/null |
@@ -44,20 +68,46 @@ install_native_client() {
       ;;
   esac
   remove_legacy_python_client
-  pkg install -y libidn2
+  if ! pkg info -e libidn2 >/dev/null 2>&1; then
+    pkg install -y libidn2
+    mark_managed_package libidn2
+  fi
   pkg add -f "${OOKLA_URL}"
+  mark_managed_package speedtest
+  echo "Installed the official Speedtest CLI as an optional package."
+}
+
+install_iperf3() {
+  if pkg info -e iperf3 >/dev/null 2>&1; then
+    echo "iperf3 is already installed."
+    return 0
+  fi
+  pkg install -y iperf3
+  mark_managed_package iperf3
+  echo "Installed iperf3 as an optional package."
 }
 
 case "${1-}" in
-  http|socket|native)
+  http|socket|native|ookla)
     install_native_client
     ;;
-  delete)
-    pkg delete -y speedtest >/dev/null 2>&1 || true
-    remove_legacy_python_client
+  iperf3)
+    install_iperf3
+    ;;
+  remove-ookla)
+    remove_managed_package speedtest
+    if [ -f "${MANAGED_PACKAGE_DIR}/libidn2" ]; then
+      if pkg delete -y libidn2 >/dev/null 2>&1; then
+        rm -f "${MANAGED_PACKAGE_DIR}/libidn2"
+        rmdir "${MANAGED_PACKAGE_DIR}" 2>/dev/null || true
+      fi
+    fi
+    ;;
+  remove-iperf3)
+    remove_managed_package iperf3
     ;;
   *)
-    echo "Usage: $0 {native|delete}" >&2
+    echo "Usage: $0 {native|iperf3|remove-ookla|remove-iperf3}" >&2
     exit 64
     ;;
 esac

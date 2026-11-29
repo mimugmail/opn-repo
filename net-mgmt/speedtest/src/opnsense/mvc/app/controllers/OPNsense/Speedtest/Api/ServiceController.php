@@ -117,4 +117,32 @@ class ServiceController extends ApiControllerBase
         return (new Backend())->configdRun('speedtest install-socket', false, 300);
     }
 
+    public function installproviderAction($provider)
+    {
+        $provider = strtolower(trim((string)$provider));
+        if (!in_array($provider, ['ookla', 'iperf3'], true)) {
+            return ['error' => sprintf(gettext('%s has no optional package'), $provider)];
+        }
+        return (new Backend())->configdpRun(
+            'speedtest install-provider',
+            [$provider],
+            false,
+            300
+        );
+    }
+
+    public function removeproviderAction($provider)
+    {
+        $provider = strtolower(trim((string)$provider));
+        if (!in_array($provider, ['ookla', 'iperf3'], true)) {
+            return ['error' => sprintf(gettext('%s has no optional package'), $provider)];
+        }
+        return (new Backend())->configdpRun(
+            'speedtest remove-provider',
+            ['remove-' . $provider],
+            false,
+            300
+        );
+    }
+
 }

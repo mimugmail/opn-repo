@@ -1,0 +1,10 @@
+#!/bin/sh
+
+# Package-managed files are removed by pkg and the OPNsense firmware lifecycle.
+# Preserve operator history/configuration across reinstall, but remove
+# process-only state immediately.
+if [ -z "${PKG_UPGRADE-}" ]; then
+    rm -f /var/run/opnsense-speedtest-progress.json
+    rm -f /var/run/opnsense-speedtest.lock
+    rm -rf /var/db/speedtest/managed-packages
+fi

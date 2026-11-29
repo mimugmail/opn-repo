@@ -84,13 +84,16 @@ class SpeedtestOrchestrator:
                 )
                 if value
             ]
+            if status.get("optionalPackage"):
+                role_parts.append("optional package " + status["optionalPackage"])
             components.append(
                 {
                     "name": status["label"],
                     "version": version,
                     "website": status.get("website", ""),
                     "status": "available" if status.get("available") else "unavailable",
-                    "required": provider_id == "iperf3",
+                    "required": False,
+                    "optionalPackage": status.get("optionalPackage", ""),
                     "role": " / ".join(role_parts) or "Measurement network adapter",
                     "capabilities": status.get("capabilities", []),
                     "requiresConsent": status.get("requiresConsent", False),

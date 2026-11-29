@@ -465,6 +465,9 @@
                     {{ lang._('Loading enabled measurement sources...') }}
                 </div>
                 <div id="speedtest-provider-badges" class="opn-source-badges"></div>
+                <div id="speedtest-provider-installs" style="margin-bottom:0.75rem"></div>
+                <div class="alert" id="speedtest-provider-install-status"
+                     style="display:none"></div>
                 <div id="speedtest-live-status" class="opn-run-status"
                      style="display:none" data-active="false" aria-live="polite">
                     <div class="opn-run-status-head">
@@ -1487,11 +1490,49 @@ configctl speedtest serverlist</pre>
         });
     }
 
+    function speedtestProviderPackageButton(provider, action, label, icon) {
+        return $('<button>')
+            .addClass('btn btn-default btn-sm')
+            .attr('type', 'button')
+            .css('margin-right', '0.4rem')
+            .text(label + ' ')
+            .append($('<i>').addClass(icon))
+            .on('click', function() {
+                const button = $(this);
+                const status = $('#speedtest-provider-install-status').hide();
+                button.prop('disabled', true).find('i').attr('class', 'fa fa-spinner fa-pulse');
+                ajaxCall(
+                    url = "/api/speedtest/service/" + action + "/" +
+                        encodeURIComponent(provider.installProvider),
+                    sendData = {},
+                    callback = function(result) {
+                        button.prop('disabled', false).find('i').attr('class', icon);
+                        const failed = result && result.error;
+                        status
+                            .removeClass('alert-success alert-danger')
+                            .addClass(failed ? 'alert-danger' : 'alert-success')
+                            .text(failed
+                                ? result.error
+                                : (typeof result === "string"
+                                    ? result
+                                    : "{{ lang._('Optional provider package updated.') }}"))
+                            .show();
+                        if (!failed) {
+                            speedtestReloadProviders();
+                            speedtestServerlistReload();
+                            speedtestAboutReload();
+                        }
+                    }
+                );
+            });
+    }
+
     function speedtestRenderProviderStatus(data) {
         speedtestProviders = data && Array.isArray(data.providers) ? data.providers : [];
         const select = $('#speedtest-provider');
         select.find('option:not([value="auto"])').remove();
         $('#speedtest-provider-badges').empty();
+        const installs = $('#speedtest-provider-installs').empty();
         let available = 0;
         speedtestProviders.forEach(function(provider) {
             let css = "label-default";
@@ -1520,6 +1561,32 @@ configctl speedtest serverlist</pre>
                         : provider.label + " (" + suffix + ")"
                 );
             badge.appendTo('#speedtest-provider-badges');
+            if (
+                provider.enabled &&
+                !provider.available &&
+                provider.installProvider &&
+                provider.optionalPackage
+            ) {
+                speedtestProviderPackageButton(
+                    provider,
+                    "installprovider",
+                    "{{ lang._('Install') }} " + provider.optionalPackage +
+                        " {{ lang._('for') }} " + provider.label,
+                    "fa fa-download"
+                ).appendTo(installs);
+            } else if (
+                !provider.enabled &&
+                provider.optionalManaged &&
+                provider.installProvider
+            ) {
+                speedtestProviderPackageButton(
+                    provider,
+                    "removeprovider",
+                    "{{ lang._('Remove') }} " + provider.optionalPackage +
+                        " {{ lang._('installed by Speedtest') }}",
+                    "fa fa-trash"
+                ).appendTo(installs);
+            }
             $('<option>')
                 .val(provider.id)
                 .prop("disabled", !provider.enabled || !provider.available)
