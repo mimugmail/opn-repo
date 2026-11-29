@@ -68,16 +68,40 @@ data.
 
 | Provider | Discovery | Engine | Measured outputs | Default |
 | --- | --- | --- | --- | --- |
-| Ookla | Official native CLI | Optional official CLI, installed on demand | Download, upload, latency, jitter; packet loss when supplied | Enabled |
+| Ookla | Official native CLI | Optional official CLI, installed on demand | Download, upload, latency, jitter; packet loss when supplied | Disabled; consent required |
 | LibreSpeed | Public JSON or custom endpoints | OPNsense Python standard library | HTTP download, upload, latency, jitter | Enabled |
 | Cloudflare | Automatic edge target | OPNsense Python standard library | HTTP download/upload; latency; packet loss not supplied | Enabled |
 | M-Lab NDT7 | Locate v2 | OPNsense Python TLS/WebSocket client | TCP download/upload and minimum RTT; retransmit metadata | Disabled; consent required |
 | iperf3 | Operator-managed only | Optional OPNsense `iperf3` package, installed on demand | TCP download/upload; UDP offered-rate throughput, jitter, packet loss | Disabled |
 
+Provider cards link to each operator's site, source, policy, and terms. The
+plugin deliberately surfaces trust and data-flow differences:
+
+- Ookla's proprietary CLI EULA is personal/non-commercial and restricts use
+  on routers or other non-personal network devices. It is off by default and
+  requires an explicit operator acknowledgement.
+- LibreSpeed is LGPL software, but public servers are independently operated;
+  the plugin does not enable telemetry or result sharing.
+- Cloudflare's service page documents IP truncation and anonymized measurement
+  sharing. Its `/__down`/`/__up` endpoints are not a versioned CLI contract.
+- M-Lab publishes NDT results and client/router IP data under CC0; automated
+  tests are consent-gated and limited to the recommended frequency.
+- iperf3 is an operator-managed peer-to-peer test with no public service and no
+  automatic publication by the adapter.
+
 Each adapter implements the same `status`, `discover`, `probe`, and `run`
 contract and returns the same normalized result fields. The orchestrator owns
 cross-provider probing, target preference, fallback, history, and live progress;
 provider code owns only its wire protocol and output parser.
+
+Automatic selection is Cloudflare-preferred, not Cloudflare-exclusive. It
+probes all enabled targets, normalizes live latency and jitter, applies recent
+completed throughput history with an increasing confidence weight, and uses
+Cloudflare as the tie-break and first recovery candidate. If Cloudflare is
+clearly slower, unavailable, or fails its transfer, another enabled target
+wins. The selected rationale and per-target factors are retained with the
+result. The public CLI direct-run command also uses this adaptive mode now;
+numeric legacy Ookla commands remain available for compatibility.
 
 Adding a provider is intentionally small:
 
@@ -154,7 +178,7 @@ Supported commands:
 Legacy compatibility is retained:
 
 ```sh
-opn_speedtest.py                 # Native Ookla automatic selection
+opn_speedtest.py                 # Adaptive selection, Cloudflare preferred
 opn_speedtest.py 63762            # Specific numeric Ookla target
 opn_speedtest.py run auto auto   # Cross-network automatic selection
 ```

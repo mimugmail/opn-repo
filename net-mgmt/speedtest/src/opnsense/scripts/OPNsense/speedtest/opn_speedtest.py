@@ -73,7 +73,7 @@ def run(argv):
         return orchestrator.discover(argv[2] if len(argv) > 2 else "all")
 
     if len(argv) == 1:
-        provider, server = "ookla", "0"
+        provider, server = "auto", "auto"
     elif command == "run" and len(argv) == 2:
         provider, server = "auto", "auto"
     elif command == "run":

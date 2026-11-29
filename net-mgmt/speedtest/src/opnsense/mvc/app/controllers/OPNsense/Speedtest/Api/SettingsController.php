@@ -20,6 +20,11 @@ class SettingsController extends ApiMutableModelControllerBase
     protected function setActionHook()
     {
         $model = $this->getModel();
+        if ((string)$model->ooklaEnabled === '1' && (string)$model->ooklaConsent !== '1') {
+            throw new UserException(
+                gettext('Ookla requires acceptance of the CLI terms and privacy policy for this device.')
+            );
+        }
         if ((string)$model->ndt7Enabled === '1' && (string)$model->ndt7Consent !== '1') {
             throw new UserException(
                 gettext('M-Lab NDT7 requires consent to publish measurement data and the client IP.')
@@ -98,6 +103,44 @@ class SettingsController extends ApiMutableModelControllerBase
     {
         $this->requireServerSource($uuid, 'public');
         return $this->toggleBase('servers.server', $uuid, $enabled);
+    }
+
+    public function toggleProviderAction($provider, $enabled = null)
+    {
+        $provider = strtolower(trim((string)$provider));
+        if (!$this->isProviderToken($provider)) {
+            return ['error' => gettext('Invalid provider')];
+        }
+        $field = $provider . 'Enabled';
+        $model = $this->getModel();
+        $node = $model->getNodeByReference($field);
+        if ($node === null) {
+            return ['error' => gettext('Invalid provider')];
+        }
+        $newValue = ($enabled === '0' || $enabled === '1')
+            ? (string)$enabled
+            : ((string)$node === '1' ? '0' : '1');
+        if (
+            $provider === 'ookla' &&
+            $newValue === '1' &&
+            (string)$model->ooklaConsent !== '1'
+        ) {
+            throw new UserException(
+                gettext('Ookla requires acceptance of the CLI terms and privacy policy for this device.')
+            );
+        }
+        if (
+            $provider === 'ndt7' &&
+            $newValue === '1' &&
+            (string)$model->ndt7Consent !== '1'
+        ) {
+            throw new UserException(
+                gettext('M-Lab NDT7 requires consent to publish measurement data and the client IP.')
+            );
+        }
+        Config::getInstance()->lock();
+        $node->setValue($newValue);
+        return $this->validateAndSave();
     }
 
     private function requireServerSource($uuid, string $source): void

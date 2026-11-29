@@ -1,0 +1,14 @@
+<form>
+    <field>
+        <id>speedtest.librespeedEnabled</id>
+        <label>Provider enabled</label>
+        <type>checkbox</type>
+        <help>Allow LibreSpeed-compatible public and custom targets.</help>
+    </field>
+    <field>
+        <id>speedtest.librespeedListUrl</id>
+        <label>Public catalog URL</label>
+        <type>text</type>
+        <help>Official JSON source used to refresh public LibreSpeed targets.</help>
+    </field>
+</form>

@@ -10,9 +10,9 @@ from .ookla import OoklaAdapter
 
 def provider_adapters():
     return {
-        "ookla": OoklaAdapter(),
-        "librespeed": LibreSpeedAdapter(),
         "cloudflare": CloudflareAdapter(),
+        "librespeed": LibreSpeedAdapter(),
+        "ookla": OoklaAdapter(),
         "ndt7": Ndt7Adapter(),
         "iperf3": Iperf3Adapter(),
     }

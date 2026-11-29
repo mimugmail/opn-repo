@@ -25,6 +25,27 @@ class OoklaAdapter(ProviderAdapter):
     provider_id = "ookla"
     label = "Ookla"
     capabilities = ("download", "upload", "latency", "jitter", "packet-loss")
+    profile = {
+        "operator": "Ookla, LLC (Accenture company)",
+        "since": "Speedtest.net launched in 2006; CLI announced in 2019",
+        "website": "https://www.speedtest.net/",
+        "source": "https://www.speedtest.net/apps/cli",
+        "privacy": "https://www.speedtest.net/about/privacy",
+        "terms": "https://www.speedtest.net/about/eula",
+        "license": "Proprietary personal-use EULA; network-device use is restricted",
+        "discovery": "Official CLI public targets or configured numeric server IDs",
+        "data": (
+            "Ookla receives the external IP, ISP/device/connection metadata, "
+            "selected server, throughput, latency, jitter, packet loss when "
+            "available, and the shareable result."
+        ),
+        "trust": (
+            "Long-established commercial service and official client; public "
+            "measurement service with proprietary protocol. Ookla may license "
+            "aggregated data and conditionally provide full IP data, and the "
+            "CLI EULA limits use on routers/non-personal devices."
+        ),
+    }
 
     def __init__(self):
         self.binary = os.environ.get("OPNSENSE_SPEEDTEST_BIN", "speedtest")
@@ -218,7 +239,8 @@ class OoklaAdapter(ProviderAdapter):
         return self._client_cache
 
     def status(self, settings: Settings) -> Dict:
-        enabled = settings.providers[self.provider_id]
+        consented = settings.ookla_consent
+        enabled = settings.providers[self.provider_id] and consented
         try:
             client = self.client()
             version_match = re.search(r"\b(\d+\.\d+(?:\.\d+)+(?:\.\d+)*)", client["version"])
@@ -226,13 +248,19 @@ class OoklaAdapter(ProviderAdapter):
                 "id": self.provider_id,
                 "label": self.label,
                 "enabled": enabled,
-                "available": True,
+                "available": consented,
                 "client": client["id"],
                 "message": (
-                    f"Native measurement CLI {version_match.group(1)}"
-                    if version_match
-                    else "Native measurement CLI"
+                    (
+                        f"Native measurement CLI {version_match.group(1)}"
+                        if version_match
+                        else "Native measurement CLI"
+                    )
+                    if consented
+                    else "Ookla CLI terms and privacy acknowledgement is required"
                 ),
+                "requiresConsent": True,
+                "consented": consented,
                 "supportsCustomServers": True,
                 "supportsPublicDiscovery": True,
                 "optionalPackage": "speedtest",
@@ -249,7 +277,13 @@ class OoklaAdapter(ProviderAdapter):
                 "enabled": enabled,
                 "available": False,
                 "client": "",
-                "message": str(exc),
+                "message": (
+                    str(exc)
+                    if consented
+                    else "Ookla CLI terms and privacy acknowledgement is required"
+                ),
+                "requiresConsent": True,
+                "consented": consented,
                 "supportsCustomServers": True,
                 "supportsPublicDiscovery": True,
                 "optionalPackage": "speedtest",
@@ -313,6 +347,10 @@ class OoklaAdapter(ProviderAdapter):
         return servers
 
     def discover(self, settings: Settings) -> List[Server]:
+        if not settings.ookla_consent:
+            raise ProviderUnavailableError(
+                "Ookla CLI terms and privacy acknowledgement are required"
+            )
         client = self.client()
         if client is None:
             return []
@@ -346,6 +384,8 @@ class OoklaAdapter(ProviderAdapter):
         return host, port or 8080
 
     def probe(self, server: Server, settings: Settings, progress=None) -> ProbeResult:
+        if not settings.ookla_consent:
+            return ProbeResult(server=server, error="Ookla CLI terms have not been accepted")
         host, port = self._endpoint_host(server)
         if not host:
             return ProbeResult(
@@ -393,6 +433,8 @@ class OoklaAdapter(ProviderAdapter):
         return parsed.astimezone(datetime.timezone.utc).isoformat()
 
     def run(self, server: Server, settings: Settings, progress=None) -> SpeedResult:
+        if not settings.ookla_consent:
+            raise ProviderUnavailableError("Ookla CLI terms and privacy acknowledgement are required")
         client = self.client()
         if client is None:
             raise ProviderUnavailableError("The native measurement CLI is unavailable")

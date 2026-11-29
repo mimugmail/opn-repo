@@ -30,6 +30,25 @@ class Ndt7Adapter(ProviderAdapter):
     label = "M-Lab NDT7"
     requires_consent = True
     capabilities = ("download", "upload", "latency")
+    profile = {
+        "operator": "Measurement Lab (M-Lab)",
+        "since": "M-Lab established in 2009; ndt7 data collected since 2020",
+        "website": "https://www.measurementlab.net/tests/ndt/",
+        "source": "https://github.com/m-lab/ndt-server",
+        "privacy": "https://www.measurementlab.net/privacy/",
+        "terms": "https://www.measurementlab.net/aup/",
+        "license": "Open NDT7 protocol and Apache-2.0 server/client references",
+        "discovery": "M-Lab Locate v2; short-lived URLs resolved for every run",
+        "data": (
+            "M-Lab collects and indefinitely publishes measurement data and the "
+            "client/router IP under CC0. It recommends no more than four automated "
+            "tests per day. Raw test data and connection metadata may be archived."
+        ),
+        "trust": (
+            "Research-oriented open infrastructure; publication is the default "
+            "provider contract and therefore requires explicit operator consent."
+        ),
+    }
 
     def status(self, settings: Settings) -> Dict:
         consented = settings.ndt7_consent

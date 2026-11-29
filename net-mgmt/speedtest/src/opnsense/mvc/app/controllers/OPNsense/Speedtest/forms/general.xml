@@ -1,93 +1,48 @@
 <form>
     <field>
-        <id>speedtest.ooklaEnabled</id>
-        <label>Enable public CLI network</label>
-        <type>checkbox</type>
-        <help>Use targets exposed by the optional official public-network CLI. Speedtest offers a one-click automatic package installation when the client is unavailable.</help>
+        <id>speedtest.defaultProvider</id>
+        <label>Automatic preference</label>
+        <type>dropdown</type>
+        <help>Preferred provider for near ties and the first fallback candidate. Other providers can still win when live latency or measured history is materially better.</help>
     </field>
     <field>
-        <id>speedtest.librespeedEnabled</id>
-        <label>Enable compatible HTTP networks</label>
-        <type>checkbox</type>
-        <help>Use interoperable self-hosted measurement targets.</help>
-    </field>
-    <field>
-        <id>speedtest.cloudflareEnabled</id>
-        <label>Enable automatic edge network</label>
-        <type>checkbox</type>
-        <help>Use the automatic edge target and configured compatible edge endpoints.</help>
-    </field>
-    <field>
-        <id>speedtest.ndt7Enabled</id>
-        <label>Enable M-Lab NDT7</label>
-        <type>checkbox</type>
-        <help>Use the M-Lab Locate service and OPNsense's built-in TLS WebSocket client. Disabled by default; limit use to four published tests per day.</help>
-    </field>
-    <field>
-        <id>speedtest.ndt7Consent</id>
-        <label>Publish NDT7 results to M-Lab</label>
-        <type>checkbox</type>
-        <help>I understand that NDT7 publishes measurement data and the client IP under M-Lab's CC0 data policy.</help>
-    </field>
-    <field>
-        <id>speedtest.iperf3Enabled</id>
-        <label>Enable custom iperf3 servers</label>
-        <type>checkbox</type>
-        <help>Use operator-managed iperf3 TCP or UDP targets. The iperf3 package is installed only on request; it is not a plugin dependency and provides no public discovery.</help>
-    </field>
-    <field>
-        <id>speedtest.librespeedListUrl</id>
-        <label>HTTP target list URL</label>
-        <type>text</type>
-        <help>Public JSON list used for compatible HTTP measurement targets.</help>
-        <advanced>true</advanced>
-    </field>
-    <field>
-        <id>speedtest.cloudflareBaseUrl</id>
-        <label>Automatic edge endpoint</label>
-        <type>text</type>
-        <help>Origin used for edge download and upload endpoint measurements.</help>
-        <advanced>true</advanced>
-    </field>
-    <field>
-        <id>speedtest.ndt7LocateUrl</id>
-        <label>M-Lab Locate URL</label>
-        <type>text</type>
-        <help>Locate v2 URL for the public NDT7 network.</help>
-        <advanced>true</advanced>
+        <id>speedtest.selectionMode</id>
+        <label>Automatic selection</label>
+        <type>dropdown</type>
+        <help>Adaptive combines live latency/jitter with recent completed throughput. Lowest latency ignores history and the preferred-provider factor.</help>
     </field>
     <field>
         <id>speedtest.autoRefresh</id>
-        <label>Auto-refresh public targets</label>
+        <label>Auto-check public target catalogs</label>
         <type>checkbox</type>
-        <help>Refresh enabled networks automatically when this page opens and the saved list is stale.</help>
+        <help>Refresh enabled providers from their official/public sources when this page opens and the configured interval has expired.</help>
     </field>
     <field>
         <id>speedtest.refreshInterval</id>
-        <label>Refresh interval</label>
+        <label>Catalog refresh interval</label>
         <type>text</type>
-        <help>Minutes between automatic public target-list refreshes.</help>
+        <help>Minutes between automatic public target-catalog checks.</help>
         <advanced>true</advanced>
     </field>
     <field>
         <id>speedtest.maxCandidates</id>
-        <label>Maximum candidates per network</label>
+        <label>Maximum candidates per provider</label>
         <type>text</type>
-        <help>Maximum configured/public candidates to latency-probe for an automatic test.</help>
+        <help>Maximum configured/public targets to latency-probe for one automatic run.</help>
         <advanced>true</advanced>
     </field>
     <field>
         <id>speedtest.pingSamples</id>
         <label>Latency samples</label>
         <type>text</type>
-        <help>Number of latency probes per target. Selection uses the median plus a jitter penalty.</help>
+        <help>Number of probes per target. Automatic selection uses median latency plus jitter.</help>
         <advanced>true</advanced>
     </field>
     <field>
         <id>speedtest.probeTimeout</id>
         <label>Probe timeout</label>
         <type>text</type>
-        <help>Seconds to wait for an automatic target-selection probe.</help>
+        <help>Seconds to wait for a target-selection probe.</help>
         <advanced>true</advanced>
     </field>
     <field>
@@ -99,16 +54,16 @@
     </field>
     <field>
         <id>speedtest.testDuration</id>
-        <label>Transfer test duration</label>
+        <label>Transfer duration</label>
         <type>text</type>
-        <help>Seconds per direction for compatible HTTP transfer measurements.</help>
+        <help>Seconds per direction for HTTP and iperf3-compatible transfers; providers with fixed protocol timing use their own duration.</help>
         <advanced>true</advanced>
     </field>
     <field>
         <id>speedtest.transferStreams</id>
         <label>Transfer streams</label>
         <type>text</type>
-        <help>Concurrent HTTP transfer streams used by compatible engines.</help>
+        <help>Concurrent streams for compatible HTTP and TCP iperf3 transfers.</help>
         <advanced>true</advanced>
     </field>
 </form>

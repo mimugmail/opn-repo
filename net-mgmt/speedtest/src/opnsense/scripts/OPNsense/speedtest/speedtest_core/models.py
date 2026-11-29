@@ -6,9 +6,9 @@ from typing import Any, Dict, List
 
 
 PROVIDER_LABELS = {
-    "ookla": "Ookla",
-    "librespeed": "LibreSpeed",
     "cloudflare": "Cloudflare",
+    "librespeed": "LibreSpeed",
+    "ookla": "Ookla",
     "ndt7": "M-Lab NDT7",
     "iperf3": "iperf3",
 }
@@ -62,6 +62,9 @@ class ProbeResult:
     samples: List[float] = field(default_factory=list)
     score: float = float("inf")
     error: str = ""
+    selection_score: Any = None
+    selection_factors: Dict[str, Any] = field(default_factory=dict)
+    route: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def succeeded(self) -> bool:
@@ -77,6 +80,13 @@ class ProbeResult:
             "latency": round(self.latency, 2) if self.succeeded else None,
             "jitter": round(self.jitter, 2) if self.succeeded else None,
             "score": round(self.score, 2) if self.succeeded else None,
+            "selectionScore": (
+                round(self.selection_score, 4)
+                if self.selection_score is not None
+                else None
+            ),
+            "selectionFactors": self.selection_factors,
+            "route": self.route,
             "error": self.error,
         }
 

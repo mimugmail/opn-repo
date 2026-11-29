@@ -3,17 +3,21 @@
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
+import math
 import os
 import platform
 import re
 import ssl
+import statistics
 import time
 from typing import Dict, Iterable, List, Tuple
 from urllib.parse import urlsplit
 
 from .config import Settings, normalize_http_url
 from .errors import ProviderUnavailableError, ServerNotFoundError, SpeedtestError
+from .history import read_log
 from .models import ProbeResult, Server
+from .network import measurement_route
 from .providers import provider_adapters
 
 
@@ -28,7 +32,11 @@ class SpeedtestOrchestrator:
         if requested == "all":
             return list(self.adapters)
         if requested == "auto":
-            return list(self.adapters)
+            providers = list(self.adapters)
+            if self.settings.default_provider in providers:
+                providers.remove(self.settings.default_provider)
+                providers.insert(0, self.settings.default_provider)
+            return providers
         if requested not in self.adapters:
             raise ServerNotFoundError(f"Unknown provider: {requested}")
         return [requested]
@@ -36,11 +44,41 @@ class SpeedtestOrchestrator:
     def provider_status(self) -> Dict:
         providers = []
         configured_counts = {}
+        public_counts = {}
+        enabled_public_counts = {}
         for server in self.settings.servers:
             configured_counts[server.provider] = configured_counts.get(server.provider, 0) + 1
+            if server.source == "public":
+                public_counts[server.provider] = public_counts.get(server.provider, 0) + 1
+                if server.enabled and server.available:
+                    enabled_public_counts[server.provider] = (
+                        enabled_public_counts.get(server.provider, 0) + 1
+                    )
         for provider_id, adapter in self.adapters.items():
             status = adapter.status(self.settings)
             status["configuredServers"] = configured_counts.get(provider_id, 0)
+            status["publicServers"] = public_counts.get(provider_id, 0)
+            selectable = status.get("enabled") and status.get("available")
+            status["activeServers"] = (
+                sum(
+                    1
+                    for server in self.settings.servers
+                    if (
+                        server.provider == provider_id
+                        and server.enabled
+                        and server.available
+                    )
+                )
+                if selectable
+                else 0
+            )
+            status["activePublicServers"] = (
+                enabled_public_counts.get(provider_id, 0)
+                if selectable
+                else 0
+            )
+            status["preferred"] = provider_id == self.settings.default_provider
+            status["profile"] = dict(getattr(adapter, "profile", {}))
             providers.append(status)
         enabled = [provider for provider in providers if provider["enabled"]]
         available = [provider for provider in enabled if provider["available"]]
@@ -50,6 +88,9 @@ class SpeedtestOrchestrator:
             if available
             else "No enabled speedtest provider is available",
             "providers": providers,
+            "defaultProvider": self.settings.default_provider,
+            "selectionMode": self.settings.selection_mode,
+            "catalogUpdatedAt": self.settings.last_refresh,
         }
 
     def about(self) -> Dict:
@@ -94,6 +135,7 @@ class SpeedtestOrchestrator:
                     "status": "available" if status.get("available") else "unavailable",
                     "required": False,
                     "optionalPackage": status.get("optionalPackage", ""),
+                    "profile": dict(getattr(adapter, "profile", {})),
                     "role": " / ".join(role_parts) or "Measurement network adapter",
                     "capabilities": status.get("capabilities", []),
                     "requiresConsent": status.get("requiresConsent", False),
@@ -133,17 +175,21 @@ class SpeedtestOrchestrator:
 
     def legacy_ookla_version(self) -> Dict:
         adapter = self.adapters["ookla"]
-        status = adapter.status(self.settings)
         version = "none"
         message = "No speedtest package installed"
-        if status["available"]:
-            version = "binary" if status.get("client") == "official" else "cli"
-            client_details = getattr(adapter, "client", None)
-            if client_details is not None:
-                client = client_details()
+        client_details = getattr(adapter, "client", None)
+        try:
+            client = client_details() if client_details is not None else None
+            if client is not None:
+                version = "binary" if client.get("official") else "cli"
                 message = client["version"]
             else:
-                message = status["message"]
+                status = adapter.status(self.settings)
+                if status.get("available"):
+                    version = "binary" if status.get("client") == "official" else "cli"
+                    message = status.get("message", message)
+        except (OSError, ProviderUnavailableError):
+            pass
         return {"version": version, "message": message}
 
     def discover(self, requested: str = "all") -> Dict:
@@ -413,12 +459,173 @@ class SpeedtestOrchestrator:
         return results
 
     @staticmethod
+    def _history_throughput(row: List) -> float:
+        download = max(0.0, float(row[5] or 0))
+        upload = max(0.0, float(row[6] or 0))
+        if download <= 0 or upload <= 0:
+            return max(download, upload)
+        return math.sqrt(download * upload)
+
+    def _history_snapshot(self):
+        provider_values = {}
+        target_values = {}
+        warning = ""
+        try:
+            rows = read_log(250)
+        except (OSError, ValueError) as exc:
+            rows = []
+            warning = f"Historical ranking is unavailable: {exc}"
+        for row in rows:
+            try:
+                provider = str(row[9] or "")
+                server_id = str(row[2] or row[3] or "")
+                throughput = self._history_throughput(row)
+                latency = max(0.0, float(row[7] or 0))
+                timestamp = str(row[0] or "")
+                if not provider or throughput <= 0:
+                    continue
+                sample = {
+                    "throughput": throughput,
+                    "latency": latency,
+                    "timestamp": timestamp,
+                }
+                provider_values.setdefault(provider, []).append(sample)
+                target_values.setdefault((provider, server_id), []).append(sample)
+            except (IndexError, TypeError, ValueError, OverflowError):
+                continue
+
+        def summarize(groups):
+            result = {}
+            for key, samples in groups.items():
+                recent = samples[:20]
+                result[key] = {
+                    "throughput": statistics.median(
+                        sample["throughput"] for sample in recent
+                    ),
+                    "latency": statistics.median(
+                        sample["latency"]
+                        for sample in recent
+                        if sample["latency"] > 0
+                    ) if any(sample["latency"] > 0 for sample in recent) else 0.0,
+                    "runs": len(recent),
+                    "timestamp": recent[0]["timestamp"],
+                }
+            return result
+
+        return summarize(provider_values), summarize(target_values), warning
+
+    @staticmethod
+    def _normalized(value: float, maximum: float) -> float:
+        if maximum <= 0:
+            return 0.0
+        return max(0.0, min(1.0, value / maximum))
+
+    def _rank_probes(self, probes: List[ProbeResult]) -> List[ProbeResult]:
+        successful = [probe for probe in probes if probe.succeeded]
+        if not successful:
+            return list(probes)
+        if self.settings.selection_mode == "adaptive":
+            provider_history, target_history, history_warning = self._history_snapshot()
+        else:
+            provider_history, target_history, history_warning = {}, {}, ""
+        history_for_probe = {}
+        for probe in successful:
+            history_for_probe[id(probe)] = target_history.get(
+                (probe.server.provider, probe.server.server_id)
+            ) or provider_history.get(probe.server.provider)
+        max_latency = max(probe.latency for probe in successful) or 1.0
+        max_jitter = max(probe.jitter for probe in successful)
+        observed_history = [
+            values["throughput"]
+            for values in history_for_probe.values()
+            if values and values["throughput"] > 0
+        ]
+        max_throughput = max(
+            observed_history,
+            default=0.0,
+        )
+        candidates_by_provider = {
+            probe.server.provider for probe in successful
+        }
+        for probe in successful:
+            history = history_for_probe[id(probe)]
+            history_runs = history["runs"] if history else 0
+            history_throughput = history["throughput"] if history else 0.0
+            latency_risk = self._normalized(probe.latency, max_latency)
+            jitter_risk = self._normalized(probe.jitter, max_jitter)
+            throughput_risk = (
+                1.0 - self._normalized(history_throughput, max_throughput)
+                if max_throughput > 0 and history_throughput > 0
+                else 0.5
+            )
+            confidence = min(1.0, history_runs / 5.0)
+            preference_risk = (
+                0.0
+                if probe.server.provider == self.settings.default_provider
+                else (
+                    1.0
+                    if len(candidates_by_provider) > 1
+                    and self.settings.selection_mode == "adaptive"
+                    else 0.0
+                )
+            )
+            if self.settings.selection_mode == "latency":
+                selection_score = probe.latency + probe.jitter * 0.25
+                weights = {"latency": 1.0, "jitter": 0.25}
+            else:
+                selection_score = (
+                    latency_risk * 0.55
+                    + jitter_risk * 0.15
+                    + (
+                        throughput_risk * confidence
+                        + 0.5 * (1.0 - confidence)
+                    ) * 0.20
+                    + preference_risk * 0.10
+                )
+                weights = {
+                    "latency": 0.55,
+                    "jitter": 0.15,
+                    "history": 0.20,
+                    "providerPreference": 0.10,
+                }
+            probe.selection_score = selection_score
+            probe.selection_factors = {
+                "mode": self.settings.selection_mode,
+                "rawScore": round(probe.score, 3),
+                "latencyRisk": round(latency_risk, 4),
+                "jitterRisk": round(jitter_risk, 4),
+                "historyRisk": round(throughput_risk, 4),
+                "historyRuns": history_runs,
+                "historyThroughputMbps": round(history_throughput, 2),
+                "historyConfidence": round(confidence, 4),
+                "defaultProvider": self.settings.default_provider,
+                "preferred": probe.server.provider == self.settings.default_provider,
+                "weights": weights,
+                "warning": history_warning,
+            }
+        return sorted(
+            probes,
+            key=lambda probe: (
+                not probe.succeeded,
+                probe.selection_score
+                if probe.selection_score is not None
+                else float("inf"),
+                probe.score,
+                probe.server.provider != self.settings.default_provider,
+            ),
+        )
+
     def _selection_payload(
-        chosen: ProbeResult, probes: List[ProbeResult], method: str
+        self, chosen: ProbeResult, probes: List[ProbeResult], method: str
     ) -> Dict:
         ordered = sorted(
             probes,
-            key=lambda result: (not result.succeeded, result.score),
+            key=lambda result: (
+                not result.succeeded,
+                result.selection_score
+                if result.selection_score is not None
+                else result.score,
+            ),
         )
         return {
             "method": method,
@@ -429,16 +636,57 @@ class SpeedtestOrchestrator:
             "latency": round(chosen.latency, 2) if chosen.samples else None,
             "jitter": round(chosen.jitter, 2) if chosen.samples else None,
             "score": round(chosen.score, 2) if chosen.samples else None,
+            "selectionScore": round(chosen.selection_score, 4)
+            if chosen.selection_score is not None
+            else None,
+            "selectionFactors": chosen.selection_factors,
+            "route": chosen.route,
+            "defaultProvider": self.settings.default_provider,
             "probes": [probe.as_dict() for probe in ordered],
         }
+
+    @staticmethod
+    def _result_route(candidate: Server, result: Dict) -> Dict:
+        details = result.get("serverDetails")
+        if not isinstance(details, dict):
+            return {}
+        host = str(details.get("ip") or details.get("host") or "").strip()
+        base_url = str(details.get("url") or candidate.base_url or "").strip()
+        if not host and not base_url:
+            return {}
+        try:
+            port = max(1, min(65535, int(details.get("port") or candidate.port or 0)))
+        except (TypeError, ValueError):
+            port = candidate.port
+        if host:
+            try:
+                parsed = urlsplit(host if "://" in host else "//" + host)
+                if parsed.hostname:
+                    host = parsed.hostname
+                    port = port or parsed.port or 0
+            except ValueError:
+                pass
+        return measurement_route(
+            Server(
+                provider=candidate.provider,
+                name=candidate.name,
+                server_id=candidate.server_id,
+                uuid=candidate.uuid,
+                host=host,
+                port=port,
+                base_url=base_url,
+                source=candidate.source,
+            )
+        )
 
     def select_best(self, requested: str = "auto") -> Tuple[Server, Dict, List[ProbeResult]]:
         candidates = self.candidates(requested)
         probes = self.probe_candidates(candidates)
-        successful = [probe for probe in probes if probe.succeeded]
+        ranked = self._rank_probes(probes)
+        successful = [probe for probe in ranked if probe.succeeded]
         if successful:
-            successful.sort(key=lambda probe: probe.score)
             chosen = successful[0]
+            chosen.route = measurement_route(chosen.server)
             if self.progress is not None:
                 self.progress.update(
                     "target-selected",
@@ -447,8 +695,14 @@ class SpeedtestOrchestrator:
                     provider=chosen.server.provider,
                     target=chosen.server.selection_name,
                     latency=round(chosen.latency, 2),
+                    route=chosen.route,
                 )
-            return chosen.server, self._selection_payload(chosen, probes, "median-latency-jitter"), probes
+            method = (
+                "adaptive-provider-ranking"
+                if self.settings.selection_mode == "adaptive"
+                else "lowest-live-latency"
+            )
+            return chosen.server, self._selection_payload(chosen, ranked, method), ranked
 
         # Legacy speedtest-cli cannot expose endpoint hosts for a preflight. It remains
         # a deliberate last resort because it performs its own server selection.
@@ -475,7 +729,7 @@ class SpeedtestOrchestrator:
             )
         )
         selection = self._selection_payload(fallback, probes, "provider-fallback")
-        return fallback.server, selection, probes
+        return fallback.server, selection, ranked
 
     def _explicit_server(self, provider_id: str, server_key: str) -> Server:
         provider_id = provider_id.lower()
@@ -549,13 +803,21 @@ class SpeedtestOrchestrator:
             }
         elif server_key == "auto" or (provider_id == "auto" and server_key == "0"):
             server, selection, probes = self.select_best(provider_id)
-            retries = [
-                probe.server
-                for probe in sorted(
-                    (probe for probe in probes if probe.succeeded),
-                    key=lambda probe: probe.score,
-                )[1:3]
-            ]
+            ranked = [probe for probe in probes if probe.succeeded]
+            retries = [probe.server for probe in ranked if probe.server.key != server.key]
+            preferred_retry = next(
+                (
+                    candidate
+                    for candidate in retries
+                    if candidate.provider == self.settings.default_provider
+                ),
+                None,
+            )
+            if preferred_retry is not None:
+                retries = [preferred_retry] + [
+                    candidate for candidate in retries if candidate.key != preferred_retry.key
+                ]
+            retries = retries[:3]
         else:
             server = self._explicit_server(provider_id, server_key)
             selection = {
@@ -580,6 +842,22 @@ class SpeedtestOrchestrator:
         failures = []
         for candidate_index, candidate in enumerate(candidates):
             try:
+                route = (
+                    selection.get("route")
+                    if candidate_index == 0
+                    else None
+                ) or measurement_route(candidate)
+                if candidate_index == 0:
+                    selection["route"] = route
+                if self.progress is not None:
+                    self.progress.update(
+                        "preparing-transfer",
+                        f"Using the OPNsense route through {route.get('interface') or 'the default egress'}",
+                        44,
+                        provider=candidate.provider,
+                        target=candidate.selection_name,
+                        route=route,
+                    )
                 if self.progress is None:
                     result = self.adapters[candidate.provider].run(
                         candidate,
@@ -591,6 +869,10 @@ class SpeedtestOrchestrator:
                         self.settings,
                         self.progress,
                     ).as_dict()
+                if not route:
+                    route = self._result_route(candidate, result)
+                    if route:
+                        selection["route"] = route
                 if candidate_index:
                     selection["method"] = "latency-fallback"
                     selection["provider"] = candidate.provider
@@ -599,6 +881,24 @@ class SpeedtestOrchestrator:
                     selection["server"] = candidate.selection_name
                     selection["latency"] = None
                     selection["jitter"] = None
+                    retry_probe = next(
+                        (
+                            probe
+                            for probe in probes
+                            if probe.succeeded and probe.server.key == candidate.key
+                        ),
+                        None,
+                    )
+                    selection["selectionScore"] = (
+                        retry_probe.selection_score if retry_probe else None
+                    )
+                    selection["selectionFactors"] = (
+                        retry_probe.selection_factors if retry_probe else {}
+                    )
+                    selection["route"] = route
+                route = selection.get("route") or {}
+                if route:
+                    result.setdefault("network", {})["route"] = route
                 selection["fallbackErrors"] = failures
                 result["selection"] = selection
                 if self.progress is not None:

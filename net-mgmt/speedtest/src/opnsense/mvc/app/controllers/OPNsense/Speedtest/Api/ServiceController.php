@@ -43,7 +43,12 @@ class ServiceController extends ApiControllerBase
     public function runAction($provider = null, $server = null)
     {
         if ($provider === null) {
-            return (new Backend())->configdpRun('speedtest run', ['0'], false, 300);
+            return (new Backend())->configdpRun(
+                'speedtest run-provider',
+                ['auto', 'auto'],
+                false,
+                300
+            );
         }
         $provider = strtolower(trim((string)$provider));
         $server = $server === null ? 'auto' : trim((string)$server);

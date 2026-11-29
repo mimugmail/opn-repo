@@ -1,0 +1,14 @@
+<form>
+    <field>
+        <id>speedtest.cloudflareEnabled</id>
+        <label>Provider enabled</label>
+        <type>checkbox</type>
+        <help>Allow Cloudflare targets in automatic and manual selection.</help>
+    </field>
+    <field>
+        <id>speedtest.cloudflareBaseUrl</id>
+        <label>Edge endpoint</label>
+        <type>text</type>
+        <help>Cloudflare-compatible speed endpoint origin. Provider URLs and payloads are fetched at run time.</help>
+    </field>
+</form>

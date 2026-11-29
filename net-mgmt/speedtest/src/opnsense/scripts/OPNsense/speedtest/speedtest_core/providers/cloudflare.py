@@ -23,6 +23,27 @@ class CloudflareAdapter(ProviderAdapter):
     provider_id = "cloudflare"
     label = "Cloudflare"
     capabilities = ("download", "upload", "latency", "jitter")
+    profile = {
+        "operator": "Cloudflare, Inc.",
+        "since": "Cloudflare Speed Test launched in 2020",
+        "website": "https://speed.cloudflare.com/",
+        "source": "https://github.com/cloudflare/speedtest",
+        "privacy": "https://www.cloudflare.com/privacypolicy/",
+        "terms": "https://www.cloudflare.com/website-terms/",
+        "license": "Cloudflare service terms; browser library is MIT",
+        "discovery": "DNS-routed global edge; no volatile target list",
+        "data": (
+            "Cloudflare estimates ASN and location from the IP, truncates IPv4 "
+            "to /24 and IPv6 to /48, and shares anonymized measurement data with "
+            "partners. A test can consume up to 200 MB; this adapter does not call "
+            "the browser result-sharing endpoint."
+        ),
+        "trust": (
+            "Global commercial network with public methodology. /__down and /__up "
+            "are not documented as a versioned API, and automated non-browser use "
+            "is not explicitly permitted in the terms reviewed."
+        ),
+    }
 
     def status(self, settings: Settings) -> Dict:
         return {

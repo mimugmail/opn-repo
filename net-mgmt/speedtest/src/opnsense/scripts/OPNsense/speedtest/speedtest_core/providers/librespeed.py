@@ -26,6 +26,26 @@ class LibreSpeedAdapter(ProviderAdapter):
     provider_id = "librespeed"
     label = "LibreSpeed"
     capabilities = ("download", "upload", "latency", "jitter")
+    profile = {
+        "operator": "LibreSpeed community",
+        "since": "Web project repository established in 2016; first release in 2017",
+        "website": "https://librespeed.org/",
+        "source": "https://github.com/librespeed/speedtest",
+        "privacy": "https://librespeed.org/",
+        "terms": "https://github.com/librespeed/speedtest/blob/master/README.md",
+        "license": "LGPL-3.0",
+        "discovery": "Official public server JSON or operator-managed custom endpoint",
+        "data": (
+            "The selected LibreSpeed backend sees the client IP and HTTP request "
+            "metadata. Results and optional ISP/geo data are provider/backend "
+            "dependent and stay local unless that backend separately stores them."
+        ),
+        "trust": (
+            "Open protocol and self-hostable server. The plugin does not enable "
+            "telemetry/sharing; quality and logging practices depend on the "
+            "specific sponsor-operated endpoint."
+        ),
+    }
 
     def status(self, settings: Settings) -> Dict:
         return {

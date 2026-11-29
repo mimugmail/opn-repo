@@ -1,0 +1,8 @@
+<form>
+    <field>
+        <id>speedtest.iperf3Enabled</id>
+        <label>Provider enabled</label>
+        <type>checkbox</type>
+        <help>Use operator-managed iperf3 targets. The iperf3 package is installed only on request; no public discovery is performed.</help>
+    </field>
+</form>

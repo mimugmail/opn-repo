@@ -24,6 +24,25 @@ class Iperf3Adapter(ProviderAdapter):
     label = "iperf3"
     supports_discovery = False
     capabilities = ("download", "upload", "latency", "jitter", "packet-loss")
+    profile = {
+        "operator": "ESnet / Lawrence Berkeley National Laboratory",
+        "since": "iperf3 beta released in 2010; stable 3.x in 2014",
+        "website": "https://software.es.net/iperf/",
+        "source": "https://github.com/esnet/iperf",
+        "privacy": "https://github.com/esnet/iperf",
+        "terms": "https://software.es.net/iperf/invoking.html",
+        "license": "BSD-3-Clause",
+        "discovery": "Operator-managed only; no official public catalog",
+        "data": (
+            "The configured iperf3 server sees the OPNsense client connection and "
+            "test counters. There is no automatic cloud result publication, "
+            "geolocation, or third-party history in the adapter."
+        ),
+        "trust": (
+            "Mature, openly licensed network engineering tool; trust and privacy "
+            "depend entirely on the selected operator-managed server."
+        ),
+    }
 
     def __init__(self):
         self.binary = os.environ.get("OPNSENSE_IPERF3_BIN", "/usr/local/bin/iperf3")

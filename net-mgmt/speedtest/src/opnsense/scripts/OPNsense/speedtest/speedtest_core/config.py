@@ -77,17 +77,20 @@ def normalize_http_url(
 class Settings:
     providers: Dict[str, bool] = field(
         default_factory=lambda: {
-            "ookla": True,
-            "librespeed": True,
             "cloudflare": True,
+            "librespeed": True,
+            "ookla": False,
             "ndt7": False,
             "iperf3": False,
         }
     )
+    default_provider: str = "cloudflare"
+    selection_mode: str = "adaptive"
     librespeed_list_url: str = DEFAULT_LIBRESPEED_LIST_URL
     cloudflare_base_url: str = DEFAULT_CLOUDFLARE_BASE_URL
     ndt7_locate_url: str = DEFAULT_NDT7_LOCATE_URL
     ndt7_consent: bool = False
+    ookla_consent: bool = False
     auto_refresh: bool = True
     refresh_interval: int = 1440
     last_refresh: int = 0
@@ -125,6 +128,17 @@ def load_settings(config_path: Optional[str] = None) -> Settings:
             node.findtext(field_name), settings.providers[provider]
         )
 
+    settings.default_provider = child_text(
+        node, "defaultProvider", "cloudflare"
+    ).lower()
+    if settings.default_provider not in settings.providers:
+        settings.default_provider = "cloudflare"
+    settings.selection_mode = child_text(
+        node, "selectionMode", "adaptive"
+    ).lower()
+    if settings.selection_mode not in ("adaptive", "latency"):
+        settings.selection_mode = "adaptive"
+
     settings.librespeed_list_url = normalize_http_url(
         child_text(node, "librespeedListUrl"),
         DEFAULT_LIBRESPEED_LIST_URL,
@@ -139,6 +153,7 @@ def load_settings(config_path: Optional[str] = None) -> Settings:
         allow_query=True,
     )
     settings.ndt7_consent = parse_boolean(node.findtext("ndt7Consent"), False)
+    settings.ookla_consent = parse_boolean(node.findtext("ooklaConsent"), False)
     settings.auto_refresh = parse_boolean(node.findtext("autoRefresh"), True)
     settings.refresh_interval = parse_int(node, "refreshInterval", 1440, 60, 525600)
     settings.last_refresh = parse_int(node, "lastRefresh", 0, 0, 4102444800)

@@ -1,0 +1,14 @@
+<form>
+    <field>
+        <id>speedtest.ooklaEnabled</id>
+        <label>Provider enabled</label>
+        <type>checkbox</type>
+        <help>Allow Ookla Speedtest targets. The official CLI is an optional package installed only when requested.</help>
+    </field>
+    <field>
+        <id>speedtest.ooklaConsent</id>
+        <label>Accept Ookla CLI terms for this device</label>
+        <type>checkbox</type>
+        <help>The official CLI is personal, non-commercial software whose EULA limits network-device use. Enable Ookla only after reviewing and accepting responsibility for the terms and privacy policy shown in the provider profile.</help>
+    </field>
+</form>

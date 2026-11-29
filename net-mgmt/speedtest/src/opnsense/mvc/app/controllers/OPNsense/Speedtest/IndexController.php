@@ -34,6 +34,13 @@ class IndexController extends \OPNsense\Base\IndexController
     {
         $this->view->pick('OPNsense/Speedtest/index');
         $this->view->generalForm = $this->getForm('general');
+        $this->view->providerForms = [
+            'cloudflare' => $this->getForm('providerCloudflare'),
+            'librespeed' => $this->getForm('providerLibreSpeed'),
+            'ookla' => $this->getForm('providerOokla'),
+            'ndt7' => $this->getForm('providerNdt7'),
+            'iperf3' => $this->getForm('providerIperf3'),
+        ];
         $this->view->serverForm = $this->getForm('dialogServer');
         $this->view->publicServerGrid = $this->getFormGrid('publicServer');
         $this->view->serverGrid = $this->getFormGrid('dialogServer');

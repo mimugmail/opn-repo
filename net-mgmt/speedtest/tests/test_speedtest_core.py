@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,7 @@ from speedtest_core.config import Settings, load_settings, normalize_http_url  #
 from speedtest_core.errors import ProviderUnavailableError  # noqa: E402
 from speedtest_core.history import FIELDS, append_result, clear_history, read_log  # noqa: E402
 from speedtest_core.models import PROVIDER_LABELS, ProbeResult, Server, SpeedResult  # noqa: E402
+from speedtest_core.network import measurement_route  # noqa: E402
 from speedtest_core.orchestrator import SpeedtestOrchestrator  # noqa: E402
 from speedtest_core.progress import ProgressReporter, read_progress  # noqa: E402
 from speedtest_core.providers.cloudflare import CloudflareAdapter  # noqa: E402
@@ -116,6 +118,10 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn('url="/ui/diagnostics/log/speedtest"', menu)
         self.assertIn('class="fa fa-tachometer-alt fa-fw opn-speedtest-mark"', view)
         self.assertNotIn("<svg class=\"opn-speedtest-mark\"", view)
+        self.assertIn("speedtest-provider-overview-body", view)
+        self.assertIn("speedtest-provider-settings-cloudflare", view)
+        self.assertIn("frm_speedtest_provider_ndt7", view)
+        self.assertIn("opn-phase-track", view)
         self.assertNotIn("PLUGIN_DEPENDS", makefile)
         installer = (
             PLUGIN_ROOT
@@ -151,6 +157,15 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn("<iperf3>iperf3</iperf3>", model)
         self.assertIn("<ndt7Consent", model)
         self.assertIn("<protocol", model)
+        controller = (
+            PLUGIN_ROOT
+            / "src/opnsense/mvc/app/controllers/OPNsense/Speedtest/Api/SettingsController.php"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "(string)$model->ooklaEnabled === '1' && "
+            "(string)$model->ooklaConsent !== '1'",
+            controller,
+        )
 
     def test_live_gauge_values_override_stylesheet_dasharray(self):
         view = (
@@ -208,6 +223,8 @@ class ConfigTests(unittest.TestCase):
             settings = load_settings(str(path))
         self.assertFalse(settings.providers["ookla"])
         self.assertTrue(settings.providers["librespeed"])
+        self.assertEqual(settings.default_provider, "cloudflare")
+        self.assertEqual(settings.selection_mode, "adaptive")
         self.assertTrue(settings.providers["ndt7"])
         self.assertTrue(settings.providers["iperf3"])
         self.assertTrue(settings.ndt7_consent)
@@ -351,9 +368,12 @@ class ProviderParsingTests(unittest.TestCase):
 
     def test_default_provider_settings_require_opt_in_for_new_adapters(self):
         settings = Settings()
+        self.assertEqual(settings.default_provider, "cloudflare")
+        self.assertEqual(settings.selection_mode, "adaptive")
         self.assertFalse(settings.providers["ndt7"])
         self.assertFalse(settings.providers["iperf3"])
         self.assertFalse(settings.ndt7_consent)
+        self.assertFalse(settings.ookla_consent)
 
     def test_optional_provider_packages_are_not_plugin_dependencies(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -386,8 +406,16 @@ class ProviderParsingTests(unittest.TestCase):
     def test_provider_registry_exposes_all_adapters(self):
         self.assertEqual(
             list(provider_adapters()),
-            ["ookla", "librespeed", "cloudflare", "ndt7", "iperf3"],
+            ["cloudflare", "librespeed", "ookla", "ndt7", "iperf3"],
         )
+        for adapter in provider_adapters().values():
+            self.assertIn("operator", adapter.profile)
+            self.assertIn("website", adapter.profile)
+            self.assertIn("source", adapter.profile)
+            self.assertIn("privacy", adapter.profile)
+            self.assertIn("license", adapter.profile)
+            self.assertIn("data", adapter.profile)
+            self.assertIn("trust", adapter.profile)
 
     def test_ndt7_discovery_does_not_persist_short_lived_tokens(self):
         adapter = Ndt7Adapter()
@@ -424,6 +452,10 @@ class ProviderParsingTests(unittest.TestCase):
     def test_ndt7_requires_explicit_publication_consent(self):
         with self.assertRaisesRegex(ProviderUnavailableError, "consent"):
             Ndt7Adapter().discover(Settings())
+
+    def test_ookla_requires_explicit_terms_consent(self):
+        with self.assertRaisesRegex(ProviderUnavailableError, "acknowledgement"):
+            OoklaAdapter().discover(Settings())
 
     def test_ndt7_status_uses_the_opnsense_standard_library_client(self):
         settings = Settings(ndt7_consent=True)
@@ -564,6 +596,100 @@ class ProviderParsingTests(unittest.TestCase):
             self.assertEqual(result["minRtt"], 4.2)
             self.assertEqual(result["uuid"], f"{direction}-uuid")
             progress.sample.assert_called()
+
+    def test_measurement_route_reports_opnsense_egress(self):
+        class UdpSocket:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def connect(self, target):
+                self.target = target
+
+            def getsockname(self):
+                return ("192.0.2.50", 49152)
+
+        with mock.patch(
+            "speedtest_core.network.socket.getaddrinfo",
+            return_value=[
+                (
+                    socket.AF_INET,
+                    socket.SOCK_STREAM,
+                    0,
+                    "",
+                    ("198.51.100.20", 443),
+                )
+            ],
+        ), mock.patch(
+            "speedtest_core.network.socket.socket",
+            return_value=UdpSocket(),
+        ), mock.patch(
+            "speedtest_core.network.subprocess.run",
+            return_value=mock.Mock(
+                stdout="gateway: 192.0.2.1\ninterface: ix0\n"
+            ),
+        ):
+            route = measurement_route(
+                Server(
+                    provider="cloudflare",
+                    name="Edge",
+                    base_url="https://speed.cloudflare.com",
+                )
+            )
+        self.assertEqual(route["interface"], "ix0")
+        self.assertEqual(route["gateway"], "192.0.2.1")
+        self.assertEqual(route["localAddress"], "192.0.2.50")
+
+    def test_final_provider_endpoint_replaces_an_unknown_preflight_route(self):
+        adapter = mock.Mock()
+        adapter.label = "Ookla"
+        candidate = Server(
+            provider="ookla",
+            name="Ookla server",
+            server_id="100",
+        )
+        adapter.run.return_value = SpeedResult(
+            provider="ookla",
+            timestamp="2026-11-29T00:00:00+00:00",
+            client_ip="192.0.2.10",
+            server=candidate,
+            latency=10.0,
+            download=100.0,
+            upload=20.0,
+            server_metadata={
+                "id": "100",
+                "host": "speed.example.test",
+                "ip": "198.51.100.20",
+                "port": 8080,
+            },
+        )
+        resolved_route = {
+            "destination": "198.51.100.20",
+            "interface": "ix0",
+            "gateway": "192.0.2.1",
+            "localAddress": "192.0.2.50",
+            "family": "IPv4",
+        }
+
+        def route_for(server):
+            return resolved_route if server.host == "198.51.100.20" else {}
+
+        orchestrator = SpeedtestOrchestrator(
+            Settings(
+                providers={"ookla": True},
+                ookla_consent=True,
+            ),
+            {"ookla": adapter},
+        )
+        with mock.patch(
+            "speedtest_core.orchestrator.measurement_route",
+            side_effect=route_for,
+        ):
+            result = orchestrator.run("ookla", "100")
+        self.assertEqual(result["selection"]["route"], resolved_route)
+        self.assertEqual(result["network"]["route"], resolved_route)
 
     def test_ndt7_normalizes_tcp_measurements_for_live_progress(self):
         adapter = Ndt7Adapter()
@@ -772,7 +898,10 @@ class ProviderParsingTests(unittest.TestCase):
         }
         completed = mock.Mock(stdout=json.dumps(payload))
         with mock.patch.object(adapter, "_command", return_value=completed):
-            result = adapter.run(Server(provider="ookla", name="Old", server_id="10"), Settings())
+            result = adapter.run(
+                Server(provider="ookla", name="Old", server_id="10"),
+                Settings(ookla_consent=True),
+            )
         output = result.as_dict()
         self.assertEqual(output["download"], 100.0)
         self.assertEqual(output["upload"], 20.0)
@@ -834,7 +963,7 @@ class ProviderParsingTests(unittest.TestCase):
         with mock.patch("speedtest_core.providers.ookla.subprocess.Popen", return_value=process) as popen:
             result = adapter.run(
                 Server(provider="ookla", name="Example", server_id="10"),
-                Settings(),
+                Settings(ookla_consent=True),
                 progress,
             )
         self.assertEqual(result.download, 100.0)
@@ -1049,6 +1178,14 @@ class FakeAdapter:
 class SelectionTests(unittest.TestCase):
     def configured_settings(self):
         return Settings(
+            providers={
+                "cloudflare": True,
+                "librespeed": True,
+                "ookla": True,
+                "ndt7": False,
+                "iperf3": False,
+            },
+            ookla_consent=True,
             servers=[
                 Server(
                     provider="ookla",
@@ -1089,8 +1226,124 @@ class SelectionTests(unittest.TestCase):
         result = orchestrator.run("auto", "auto")
         self.assertEqual(result["provider"], "librespeed")
         self.assertEqual(runs, [("librespeed", "libre")])
-        self.assertEqual(result["selection"]["method"], "median-latency-jitter")
+        self.assertEqual(result["selection"]["method"], "adaptive-provider-ranking")
         self.assertEqual(len(result["selection"]["probes"]), 3)
+
+    def test_adaptive_selection_prefers_cloudflare_for_near_ties(self):
+        runs = []
+        adapters = {
+            "ookla": FakeAdapter("ookla", {"100": 40.0}, runs),
+            "librespeed": FakeAdapter("librespeed", {"libre": 10.0}, runs),
+            "cloudflare": FakeAdapter("cloudflare", {"edge": 12.0}, runs),
+        }
+        orchestrator = SpeedtestOrchestrator(
+            self.configured_settings(),
+            adapters,
+        )
+        with mock.patch.object(
+            orchestrator,
+            "_history_snapshot",
+            return_value=({}, {}, ""),
+        ):
+            server, selection, probes = orchestrator.select_best("auto")
+        self.assertEqual(server.provider, "cloudflare")
+        self.assertEqual(selection["defaultProvider"], "cloudflare")
+        self.assertTrue(selection["selectionFactors"]["preferred"])
+        self.assertEqual(probes[0].server.provider, "cloudflare")
+
+    def test_adaptive_selection_can_override_cloudflare_with_history(self):
+        runs = []
+        adapters = {
+            "ookla": FakeAdapter("ookla", {"100": 40.0}, runs),
+            "librespeed": FakeAdapter("librespeed", {"libre": 10.0}, runs),
+            "cloudflare": FakeAdapter("cloudflare", {"edge": 11.0}, runs),
+        }
+        orchestrator = SpeedtestOrchestrator(
+            self.configured_settings(),
+            adapters,
+        )
+        history = {
+            "cloudflare": {
+                "throughput": 25.0,
+                "latency": 8.0,
+                "runs": 5,
+                "timestamp": "2026-11-29",
+            },
+            "librespeed": {
+                "throughput": 900.0,
+                "latency": 9.0,
+                "runs": 5,
+                "timestamp": "2026-11-29",
+            },
+            "ookla": {
+                "throughput": 400.0,
+                "latency": 30.0,
+                "runs": 5,
+                "timestamp": "2026-11-29",
+            },
+        }
+        with mock.patch.object(
+            orchestrator,
+            "_history_snapshot",
+            return_value=(history, {}, ""),
+        ):
+            server, selection, _ = orchestrator.select_best("auto")
+        self.assertEqual(server.provider, "librespeed")
+        self.assertFalse(selection["selectionFactors"]["preferred"])
+
+    def test_adaptive_history_excludes_disabled_providers(self):
+        settings = self.configured_settings()
+        settings.providers["ookla"] = False
+        adapters = {
+            "cloudflare": FakeAdapter("cloudflare", {"edge": 11.0}, []),
+            "librespeed": FakeAdapter("librespeed", {"libre": 10.0}, []),
+        }
+        orchestrator = SpeedtestOrchestrator(settings, adapters)
+        history = {
+            "cloudflare": {
+                "throughput": 100.0,
+                "latency": 9.0,
+                "runs": 5,
+                "timestamp": "2026-11-29",
+            },
+            "librespeed": {
+                "throughput": 200.0,
+                "latency": 9.0,
+                "runs": 5,
+                "timestamp": "2026-11-29",
+            },
+            "ookla": {
+                "throughput": 1000.0,
+                "latency": 30.0,
+                "runs": 5,
+                "timestamp": "2026-11-29",
+            },
+        }
+        with mock.patch.object(
+            orchestrator,
+            "_history_snapshot",
+            return_value=(history, {}, ""),
+        ):
+            server, _, _ = orchestrator.select_best("auto")
+        self.assertEqual(server.provider, "librespeed")
+
+    def test_latency_mode_does_not_read_history_or_claim_other_providers_preferred(self):
+        settings = self.configured_settings()
+        settings.selection_mode = "latency"
+        settings.providers["ookla"] = False
+        adapters = {
+            "cloudflare": FakeAdapter("cloudflare", {"edge": 20.0}, []),
+            "librespeed": FakeAdapter("librespeed", {"libre": 10.0}, []),
+        }
+        orchestrator = SpeedtestOrchestrator(settings, adapters)
+        with mock.patch.object(
+            orchestrator,
+            "_history_snapshot",
+            side_effect=AssertionError("latency mode must not read history"),
+        ):
+            server, selection, _ = orchestrator.select_best("auto")
+        self.assertEqual(server.provider, "librespeed")
+        self.assertFalse(selection["selectionFactors"]["preferred"])
 
     def test_disabled_provider_is_not_probed(self):
         settings = self.configured_settings()
@@ -1242,7 +1495,10 @@ class SelectionTests(unittest.TestCase):
         )
         cloudflare = FakeAdapter("cloudflare", {"edge": 10.0}, [], [cloud])
         result = SpeedtestOrchestrator(
-            Settings(),
+            Settings(
+                providers={"cloudflare": True, "ookla": True},
+                ookla_consent=True,
+            ),
             {"ookla": empty, "cloudflare": cloudflare},
         ).discover("all")
         self.assertEqual(result["providers"], ["cloudflare"])

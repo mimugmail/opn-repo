@@ -26,6 +26,7 @@ class ProviderAdapter(ABC):
     supports_discovery = True
     requires_consent = False
     capabilities = ()
+    profile = {}
 
     @abstractmethod
     def status(self, settings: Settings) -> Dict:
