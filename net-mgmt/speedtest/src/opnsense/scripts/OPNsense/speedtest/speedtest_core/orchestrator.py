@@ -55,7 +55,8 @@ class SpeedtestOrchestrator:
                         enabled_public_counts.get(server.provider, 0) + 1
                     )
         for provider_id, adapter in self.adapters.items():
-            status = adapter.status(self.settings)
+            status = adapter.with_dependency_status(adapter.status(self.settings))
+            dependency = status.get("dependency") or {}
             status["configuredServers"] = configured_counts.get(provider_id, 0)
             status["publicServers"] = public_counts.get(provider_id, 0)
             selectable = status.get("enabled") and status.get("available")
@@ -80,6 +81,23 @@ class SpeedtestOrchestrator:
             status["preferred"] = provider_id == self.settings.default_provider
             status["profile"] = dict(getattr(adapter, "profile", {}))
             providers.append(status)
+        dependency_users = {}
+        for status in providers:
+            dependency = status.get("dependency") or {}
+            if dependency.get("required"):
+                package = dependency.get("package")
+                dependency_users[package] = dependency_users.get(package, 0) + 1
+        for status in providers:
+            dependency = status.get("dependency") or {}
+            if not dependency:
+                continue
+            package = dependency["package"]
+            dependency["inUse"] = dependency_users.get(package, 0) > 0
+            dependency["removeAllowed"] = bool(
+                dependency["managed"]
+                and not dependency["required"]
+                and not dependency["inUse"]
+            )
         enabled = [provider for provider in providers if provider["enabled"]]
         available = [provider for provider in enabled if provider["available"]]
         return {
@@ -113,7 +131,8 @@ class SpeedtestOrchestrator:
 
         components = []
         for provider_id, adapter in self.adapters.items():
-            status = adapter.status(self.settings)
+            status = adapter.with_dependency_status(adapter.status(self.settings))
+            dependency = status.get("dependency") or {}
             version = status.get("message", "")
             if provider_id == "ookla" and status.get("available"):
                 version = adapter.client()["version"]
@@ -133,8 +152,9 @@ class SpeedtestOrchestrator:
                     "version": version,
                     "website": status.get("website", ""),
                     "status": "available" if status.get("available") else "unavailable",
-                    "required": False,
-                    "optionalPackage": status.get("optionalPackage", ""),
+                    "required": bool(dependency and dependency.get("required")),
+                    "dependency": dependency,
+                    "optionalPackage": dependency.get("package", "") if dependency else "",
                     "profile": dict(getattr(adapter, "profile", {})),
                     "role": " / ".join(role_parts) or "Measurement network adapter",
                     "capabilities": status.get("capabilities", []),

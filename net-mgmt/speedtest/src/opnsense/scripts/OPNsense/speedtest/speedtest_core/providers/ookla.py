@@ -16,7 +16,7 @@ import time
 from typing import Dict, List, Optional
 from urllib.parse import urlsplit
 
-from .base import package_managed_by_plugin, ProviderAdapter
+from .base import ProviderAdapter
 from ..config import Settings
 from ..errors import ProviderUnavailableError
 from ..models import ProbeResult, Server, SpeedResult
@@ -26,6 +26,12 @@ class OoklaAdapter(ProviderAdapter):
     provider_id = "ookla"
     label = "Speedtest.net (Ookla)"
     capabilities = ("download", "upload", "latency", "jitter", "packet-loss")
+    runtime_dependency = {
+        "kind": "native-cli",
+        "name": "Speedtest.net CLI",
+        "package": "speedtest",
+        "requiredForEnabledProvider": True,
+    }
     profile = {
         "operator": "Ookla, LLC (Accenture company)",
         "since": "Speedtest.net launched in 2006; CLI announced in 2019",
@@ -250,55 +256,53 @@ class OoklaAdapter(ProviderAdapter):
         try:
             client = self.client()
             version_match = re.search(r"\b(\d+\.\d+(?:\.\d+)+(?:\.\d+)*)", client["version"])
-            return {
-                "id": self.provider_id,
-                "label": self.label,
-                "enabled": enabled,
-                "available": consented,
-                "client": client["id"],
-                "message": (
-                    (
-                        f"Native measurement CLI {version_match.group(1)}"
-                        if version_match
-                        else "Native measurement CLI"
-                    )
-                    if consented
-                    else "Ookla CLI terms and privacy acknowledgement is required"
-                ),
-                "requiresConsent": True,
-                "consented": consented,
-                "supportsCustomServers": True,
-                "supportsPublicDiscovery": True,
-                "optionalPackage": "speedtest",
-                "optionalManaged": package_managed_by_plugin("speedtest"),
-                "installProvider": self.provider_id,
-                "capabilities": list(self.capabilities),
-                "website": "https://www.speedtest.net/",
-                "protocol": "Native CLI",
-            }
+            return self.with_dependency_status(
+                {
+                    "id": self.provider_id,
+                    "label": self.label,
+                    "enabled": enabled,
+                    "available": consented,
+                    "client": client["id"],
+                    "message": (
+                        (
+                            f"Native measurement CLI {version_match.group(1)}"
+                            if version_match
+                            else "Native measurement CLI"
+                        )
+                        if consented
+                        else "Ookla CLI terms and privacy acknowledgement is required"
+                    ),
+                    "requiresConsent": True,
+                    "consented": consented,
+                    "supportsCustomServers": True,
+                    "supportsPublicDiscovery": True,
+                    "capabilities": list(self.capabilities),
+                    "website": "https://www.speedtest.net/",
+                    "protocol": "Native CLI",
+                }
+            )
         except (ProviderUnavailableError, OSError) as exc:
-            return {
-                "id": self.provider_id,
-                "label": self.label,
-                "enabled": enabled,
-                "available": False,
-                "client": "",
-                "message": (
-                    str(exc)
-                    if consented
-                    else "Ookla CLI terms and privacy acknowledgement is required"
-                ),
-                "requiresConsent": True,
-                "consented": consented,
-                "supportsCustomServers": True,
-                "supportsPublicDiscovery": True,
-                "optionalPackage": "speedtest",
-                "optionalManaged": package_managed_by_plugin("speedtest"),
-                "installProvider": self.provider_id,
-                "capabilities": list(self.capabilities),
-                "website": "https://www.speedtest.net/",
-                "protocol": "Native CLI",
-            }
+            return self.with_dependency_status(
+                {
+                    "id": self.provider_id,
+                    "label": self.label,
+                    "enabled": enabled,
+                    "available": False,
+                    "client": "",
+                    "message": (
+                        str(exc)
+                        if consented
+                        else "Ookla CLI terms and privacy acknowledgement is required"
+                    ),
+                    "requiresConsent": True,
+                    "consented": consented,
+                    "supportsCustomServers": True,
+                    "supportsPublicDiscovery": True,
+                    "capabilities": list(self.capabilities),
+                    "website": "https://www.speedtest.net/",
+                    "protocol": "Native CLI",
+                }
+            )
 
     @staticmethod
     def _server_from_json(payload: Dict) -> Server:

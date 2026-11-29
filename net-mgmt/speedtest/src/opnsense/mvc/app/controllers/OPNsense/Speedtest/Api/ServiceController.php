@@ -125,12 +125,13 @@ class ServiceController extends ApiControllerBase
     public function installproviderAction($provider)
     {
         $provider = strtolower(trim((string)$provider));
-        if (!in_array($provider, ['ookla', 'iperf3'], true)) {
-            return ['error' => sprintf(gettext('%s has no optional package'), $provider)];
+        $dependency = $this->providerDependency($provider);
+        if ($dependency === null || empty($dependency['installRequired'])) {
+            return ['error' => gettext('Enable the provider before installing its required dependency.')];
         }
         return (new Backend())->configdpRun(
             'speedtest install-provider',
-            [$provider],
+            [$dependency['installProvider']],
             false,
             300
         );
@@ -139,15 +140,36 @@ class ServiceController extends ApiControllerBase
     public function removeproviderAction($provider)
     {
         $provider = strtolower(trim((string)$provider));
-        if (!in_array($provider, ['ookla', 'iperf3'], true)) {
-            return ['error' => sprintf(gettext('%s has no optional package'), $provider)];
+        $dependency = $this->providerDependency($provider);
+        if ($dependency === null || empty($dependency['removeAllowed'])) {
+            return ['error' => gettext('Disable the provider before removing an unused, Speedtest-installed dependency.')];
         }
         return (new Backend())->configdpRun(
             'speedtest remove-provider',
-            ['remove-' . $provider],
+            ['remove-' . $dependency['installProvider']],
             false,
             300
         );
+    }
+
+    private function providerDependency(string $provider): ?array
+    {
+        if (!$this->isProviderToken($provider)) {
+            return null;
+        }
+        $payload = json_decode(
+            trim((new Backend())->configdRun('speedtest providers')),
+            true
+        );
+        foreach (($payload['providers'] ?? []) as $status) {
+            if (
+                strtolower((string)($status['id'] ?? '')) === $provider &&
+                !empty($status['dependency']['installProvider'])
+            ) {
+                return $status['dependency'];
+            }
+        }
+        return null;
     }
 
 }

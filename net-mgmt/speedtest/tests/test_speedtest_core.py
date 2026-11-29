@@ -234,6 +234,17 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn("speedtestRenderResult(data.result)", view)
         self.assertIn('"installprovider"', view)
         self.assertIn("removeprovider", view)
+        self.assertIn("speedtestReconcileProviderDependency", view)
+        self.assertIn("dependency.installRequired", view)
+        self.assertIn("dependency.removeAllowed", view)
+        service = (
+            PLUGIN_ROOT
+            / "src/opnsense/mvc/app/controllers/OPNsense/Speedtest/Api/ServiceController.php"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("['ookla', 'iperf3']", service)
+        self.assertIn("providerDependency", service)
+        self.assertIn("installRequired", service)
+        self.assertIn("removeAllowed", service)
 
 
 class ConfigTests(unittest.TestCase):
@@ -463,6 +474,9 @@ class ProviderParsingTests(unittest.TestCase):
             self.assertIn("license", adapter.profile)
             self.assertIn("data", adapter.profile)
             self.assertIn("trust", adapter.profile)
+        self.assertEqual(provider_adapters()["ookla"].runtime_dependency["package"], "speedtest")
+        self.assertEqual(provider_adapters()["iperf3"].runtime_dependency["package"], "iperf3")
+        self.assertFalse(provider_adapters()["cloudflare"].runtime_dependency)
 
     def test_ndt7_discovery_does_not_persist_short_lived_tokens(self):
         adapter = Ndt7Adapter()
@@ -503,6 +517,43 @@ class ProviderParsingTests(unittest.TestCase):
     def test_ookla_requires_explicit_terms_consent(self):
         with self.assertRaisesRegex(ProviderUnavailableError, "acknowledgement"):
             OoklaAdapter().discover(Settings())
+
+    def test_enabled_provider_dependency_is_required_and_reconciled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            managed = Path(directory)
+            (managed / "iperf3").touch()
+            adapter = Iperf3Adapter()
+            settings = Settings(providers={"iperf3": True})
+            with mock.patch.dict(
+                os.environ,
+                {"OPNSENSE_SPEEDTEST_MANAGED_PACKAGES": str(managed)},
+            ):
+                adapter._version = ""
+                missing = SpeedtestOrchestrator(
+                    settings,
+                    {"iperf3": adapter},
+                ).provider_status()["providers"][0]
+                adapter._version = "3.18"
+                enabled = SpeedtestOrchestrator(
+                    settings,
+                    {"iperf3": adapter},
+                ).provider_status()["providers"][0]
+                settings.providers["iperf3"] = False
+                disabled = SpeedtestOrchestrator(
+                    settings,
+                    {"iperf3": adapter},
+                ).provider_status()["providers"][0]
+        self.assertTrue(missing["dependency"]["required"])
+        self.assertFalse(missing["dependency"]["available"])
+        self.assertTrue(missing["dependency"]["installRequired"])
+        self.assertTrue(enabled["dependency"]["required"])
+        self.assertTrue(enabled["dependency"]["available"])
+        self.assertTrue(enabled["dependency"]["managed"])
+        self.assertTrue(enabled["dependency"]["inUse"])
+        self.assertFalse(enabled["dependency"]["removeAllowed"])
+        self.assertFalse(disabled["dependency"]["required"])
+        self.assertFalse(disabled["dependency"]["inUse"])
+        self.assertTrue(disabled["dependency"]["removeAllowed"])
 
     def test_ndt7_status_uses_the_opnsense_standard_library_client(self):
         settings = Settings(ndt7_consent=True)

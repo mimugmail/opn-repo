@@ -48,10 +48,12 @@ the Speedtest.net/Ookla CLI and OPNsense's `iperf3` package. Neither is
 required to install `os-speedtest`. A compatible pre-existing `speedtest` or
 `speedtest-cli` is reused without changing its ownership; the adapter
 selects the official or legacy command/JSON format from `--version` output.
-Packages installed through Speedtest are marked in the
-plugin's private data directory; when a provider is disabled, the UI offers
-safe removal only for a package Speedtest installed itself. Use that action
-before uninstalling the plugin if the provider package is no longer wanted.
+Packages installed through Speedtest are marked in the plugin's private data
+directory. Enabling a provider with a missing native client installs its
+declared provider dependency automatically; disabling it removes that package
+only when Speedtest installed it and no enabled provider uses it. The manual
+install/remove controls remain available for retry and recovery. Disable the
+provider before uninstalling the plugin if its package is no longer wanted.
 
 Runtime history is stored under `/var/db/speedtest`. Installing `os-speedtest`
 from the former `os-speedtest-community` package migrates that history while
@@ -61,10 +63,9 @@ facility and are available through **Reporting > Speedtest > Log File**.
 Following OPNsense package behavior, operator configuration, history, and
 logs survive upgrades or a normal uninstall so reinstalling does not erase
 measurements. Ephemeral progress/lock files are removed during deinstall, and
-the existing **Clear history** action provides an explicit data purge. Optional
-provider packages are operator-owned system packages and follow the normal
-OPNsense package lifecycle rather than being silently removed with plugin
-data.
+the existing **Clear history** action provides an explicit data purge. Provider
+packages use the normal OPNsense package lifecycle; pre-existing packages remain
+operator-owned, while plugin-owned packages are reconciled before uninstall.
 
 ### Provider architecture
 

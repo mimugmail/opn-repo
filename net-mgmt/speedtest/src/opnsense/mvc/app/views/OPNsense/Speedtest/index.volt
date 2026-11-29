@@ -966,6 +966,9 @@
             <p class="help-block">
                 {{ lang._('Enable a provider here, then configure only the endpoint, consent, or optional package that provider needs. Provider facts and data policies are shown beside each configuration.') }}
             </p>
+            <div class="alert speedtest-dependency-status"
+                 id="speedtest-provider-dependency-settings-status"
+                 style="display:none" role="status" aria-live="polite"></div>
             <div class="content-box opn-provider-settings">
                 <section id="speedtest-provider-settings-cloudflare" data-provider-settings="cloudflare">
                     <h3>Cloudflare</h3>
@@ -1942,10 +1945,73 @@ configctl speedtest serverlist</pre>
                 speedtestReloadProviders();
                 return;
             }
-            speedtestReloadProviders();
-            speedtestRefreshServers(true);
-            speedtestServerlistReload();
-            speedtestLoadSettingsForms();
+            speedtestReconcileProviderDependency(provider.id, function() {
+                speedtestReloadProviders();
+                speedtestRefreshServers(true);
+                speedtestServerlistReload();
+                speedtestAboutReload();
+                speedtestLoadSettingsForms();
+            });
+        });
+    }
+
+    function speedtestReconcileProviderDependency(providerId, callback) {
+        const finish = function() {
+            if (callback) {
+                callback();
+            }
+        };
+        ajaxCall("/api/speedtest/service/providerlist", {}, function(data) {
+            if (!data || data.error) {
+                finish();
+                return;
+            }
+            const provider = (data.providers || []).find(function(item) {
+                return item.id === providerId;
+            });
+            const dependency = provider && provider.dependency;
+            let action = "";
+            let activity = "";
+            if (dependency && dependency.installRequired) {
+                action = "installprovider";
+                activity = "{{ lang._('Installing the client required by the enabled provider...') }}";
+            } else if (dependency && dependency.removeAllowed) {
+                action = "removeprovider";
+                activity = "{{ lang._('Removing the client no longer needed by any enabled provider...') }}";
+            }
+            if (!provider || !dependency || !action) {
+                finish();
+                return;
+            }
+            const status = $(
+                '#speedtest-provider-install-status,' +
+                '#speedtest-provider-dependency-settings-status'
+            )
+                .removeClass('alert-success alert-danger')
+                .addClass('alert-info')
+                .text(activity)
+                .show();
+            ajaxCall(
+                "/api/speedtest/service/" + action + "/" +
+                    encodeURIComponent(dependency.installProvider),
+                {},
+                function(result) {
+                    const failed = Boolean(
+                        result &&
+                        (result.error || result.result === "failed")
+                    );
+                    status
+                        .removeClass('alert-info')
+                        .addClass(failed ? 'alert-danger' : 'alert-success')
+                        .text(failed
+                            ? result.error ||
+                                "{{ lang._('Unable to update the provider dependency.') }}"
+                            : (typeof result === "string"
+                                ? result
+                                : "{{ lang._('Provider dependency updated.') }}"));
+                    finish();
+                }
+            );
         });
     }
 
@@ -1987,12 +2053,15 @@ configctl speedtest serverlist</pre>
         }
         providers.forEach(function(provider) {
             const profile = provider.profile || {};
+            const dependency = provider.dependency || {};
             const name = $('<td>').addClass('provider-name')
                 .append($('<strong>').text(provider.label))
                 .append($('<small>').text([
                     profile.operator ? "\u00a9 " + profile.operator : "",
                     provider.preferred ? "{{ lang._('Automatic preference') }}" : "",
-                    provider.optionalPackage ? "{{ lang._('Optional package') }}" : "",
+                    dependency.package
+                        ? "{{ lang._('Client installed on enable') }}"
+                        : "{{ lang._('Built into this plugin') }}",
                     provider.source || ""
                 ].filter(function(value) { return value; }).join(" \u2022 ")));
             const enabled = $('<td>').append(
@@ -2124,6 +2193,7 @@ configctl speedtest serverlist</pre>
         const installs = $('#speedtest-provider-installs').empty();
         let available = 0;
         speedtestProviders.forEach(function(provider) {
+            const dependency = provider.dependency || {};
             let css = "label-default";
             let suffix = "{{ lang._('disabled') }}";
             if (provider.enabled) {
@@ -2151,27 +2221,22 @@ configctl speedtest serverlist</pre>
                 );
             badge.appendTo('#speedtest-provider-badges');
             if (
-                provider.enabled &&
-                !provider.available &&
-                provider.installProvider &&
-                provider.optionalPackage
+                dependency.installRequired
             ) {
                 speedtestProviderPackageButton(
                     provider,
                     "installprovider",
-                    "{{ lang._('Install') }} " + provider.optionalPackage +
+                    "{{ lang._('Install required client') }} " +
                         " {{ lang._('for') }} " + provider.label,
                     "fa fa-download"
                 ).appendTo(installs);
             } else if (
-                !provider.enabled &&
-                provider.optionalManaged &&
-                provider.installProvider
+                dependency.removeAllowed
             ) {
                 speedtestProviderPackageButton(
                     provider,
                     "removeprovider",
-                    "{{ lang._('Remove') }} " + provider.optionalPackage +
+                    "{{ lang._('Remove') }} " + dependency.package +
                         " {{ lang._('installed by Speedtest') }}",
                     "fa fa-trash"
                 ).appendTo(installs);
@@ -2514,15 +2579,19 @@ configctl speedtest serverlist</pre>
         $('.speedtest-provider-save').click(function() {
             const button = $(this).prop('disabled', true);
             const formId = button.data('form-id');
+            const providerId = button.data('provider');
             saveFormToEndpoint(
                 url = "/api/speedtest/settings/set",
                 formid = formId,
                 callback_ok = function() {
                     speedtestLoadSettingsForms(function() {
-                        speedtestReloadProviders();
-                        speedtestServerlistReload();
-                        speedtestRefreshServers(true);
-                        button.prop('disabled', false);
+                        speedtestReconcileProviderDependency(providerId, function() {
+                            speedtestReloadProviders();
+                            speedtestServerlistReload();
+                            speedtestRefreshServers(true);
+                            speedtestAboutReload();
+                            button.prop('disabled', false);
+                        });
                     });
                 },
                 disable_dialog = false,

@@ -27,6 +27,37 @@ class ProviderAdapter(ABC):
     requires_consent = False
     capabilities = ()
     profile = {}
+    runtime_dependency = {}
+
+    def dependency_status(self, provider_status: Dict) -> Dict:
+        dependency = dict(self.runtime_dependency)
+        if not dependency or not dependency.get("package"):
+            return {}
+        package = dependency["package"]
+        available = bool(provider_status.get("available"))
+        required = bool(provider_status.get("enabled"))
+        managed = package_managed_by_plugin(package)
+        dependency.update(
+            {
+                "required": required,
+                "available": available,
+                "managed": managed,
+                "installProvider": self.provider_id,
+                "installRequired": required and not available,
+                "inUse": False,
+                "removeAllowed": False,
+            }
+        )
+        return dependency
+
+    def with_dependency_status(self, provider_status: Dict) -> Dict:
+        dependency = self.dependency_status(provider_status)
+        provider_status["dependency"] = dependency
+        if dependency:
+            provider_status["optionalPackage"] = dependency["package"]
+            provider_status["optionalManaged"] = dependency["managed"]
+            provider_status["installProvider"] = dependency["installProvider"]
+        return provider_status
 
     @abstractmethod
     def status(self, settings: Settings) -> Dict:

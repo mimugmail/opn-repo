@@ -12,7 +12,7 @@ import time
 from typing import Dict, List
 from urllib.parse import urlsplit
 
-from .base import package_managed_by_plugin, ProviderAdapter
+from .base import ProviderAdapter
 from ..config import Settings
 from ..errors import ProviderUnavailableError
 from ..models import ProbeResult, Server, SpeedResult
@@ -24,6 +24,12 @@ class Iperf3Adapter(ProviderAdapter):
     label = "iperf3"
     supports_discovery = False
     capabilities = ("download", "upload", "latency", "jitter", "packet-loss")
+    runtime_dependency = {
+        "kind": "native-cli",
+        "name": "iperf3 client",
+        "package": "iperf3",
+        "requiredForEnabledProvider": True,
+    }
     profile = {
         "operator": "ESnet / Lawrence Berkeley National Laboratory",
         "since": "iperf3 beta released in 2010; stable 3.x in 2014",
@@ -76,23 +82,22 @@ class Iperf3Adapter(ProviderAdapter):
 
     def status(self, settings: Settings) -> Dict:
         version = self.version()
-        return {
-            "id": self.provider_id,
-            "label": self.label,
-            "enabled": settings.providers[self.provider_id],
-            "available": bool(version),
-            "client": "native-cli" if version else "",
-            "message": f"iperf3 {version}" if version else "The iperf3 package is unavailable",
-            "supportsCustomServers": True,
-            "supportsPublicDiscovery": False,
-            "requiresConsent": False,
-            "optionalPackage": "iperf3",
-            "optionalManaged": package_managed_by_plugin("iperf3"),
-            "installProvider": self.provider_id,
-            "capabilities": list(self.capabilities),
-            "website": "https://software.es.net/iperf/",
-            "protocol": "TCP / UDP",
-        }
+        return self.with_dependency_status(
+            {
+                "id": self.provider_id,
+                "label": self.label,
+                "enabled": settings.providers[self.provider_id],
+                "available": bool(version),
+                "client": "native-cli" if version else "",
+                "message": f"iperf3 {version}" if version else "The iperf3 package is unavailable",
+                "supportsCustomServers": True,
+                "supportsPublicDiscovery": False,
+                "requiresConsent": False,
+                "capabilities": list(self.capabilities),
+                "website": "https://software.es.net/iperf/",
+                "protocol": "TCP / UDP",
+            }
+        )
 
     def discover(self, settings: Settings) -> List[Server]:
         return []
