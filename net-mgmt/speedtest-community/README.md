@@ -125,8 +125,9 @@ compatible with the selected provider:
 | iperf3 | Server **Host**, optional **Port**, **Transport** (TCP or UDP), and the offered rate for a UDP test. |
 | M-Lab NDT7 | No custom targets; use the configured Locate API. |
 
-Target URLs must not contain credentials, query strings, fragments, control
-characters, or backslashes. Change the **Edge endpoint**, **Public catalog
+HTTP providers use only HTTP(S) requests, with backend paths relative to the
+target's base URL. Target base URLs must not contain credentials, query strings,
+fragments, control characters, or backslashes. Change the **Edge endpoint**, **Public catalog
 URL**, or **Locate API URL** in the respective provider settings only if you
 intend to use another compatible service. Advanced automatic settings also
 control the candidate limit per provider, latency samples, probe timeout and
@@ -162,9 +163,10 @@ that installation untouched.
 Packages installed through Speedtest are marked in the plugin's private data
 directory. Enabling a provider with a missing native client installs its
 declared provider dependency automatically; disabling it removes that package
-only when Speedtest installed it and no enabled provider uses it. The manual
-install/remove controls remain available for retry and recovery. Disable the
-provider before uninstalling the plugin if its package is no longer wanted.
+only when Speedtest installed it, no enabled provider uses it, and no other
+installed package depends on it. The manual install/remove controls remain
+available for retry and recovery. Disable the provider before uninstalling the
+plugin if its package is no longer wanted.
 
 Runtime history is stored under `/var/db/speedtest`.
 Following OPNsense package behavior, operator configuration, history, and

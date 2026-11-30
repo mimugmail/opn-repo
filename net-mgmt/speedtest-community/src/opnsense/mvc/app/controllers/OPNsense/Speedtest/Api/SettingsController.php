@@ -120,6 +120,7 @@ class SettingsController extends ApiMutableModelControllerBase
             return ['error' => gettext('Invalid provider')];
         }
         $field = $provider . 'Enabled';
+        Config::getInstance()->lock();
         $model = $this->getModel();
         $node = $model->getNodeByReference($field);
         if ($node === null) {
@@ -146,7 +147,6 @@ class SettingsController extends ApiMutableModelControllerBase
                 gettext('M-Lab NDT7 requires consent to publish measurement data and the client IP.')
             );
         }
-        Config::getInstance()->lock();
         $node->setValue($newValue);
         return $this->validateAndSave();
     }
@@ -187,7 +187,7 @@ class SettingsController extends ApiMutableModelControllerBase
                 $path !== '' &&
                 (
                     str_starts_with($path, '//') ||
-                    preg_match('#^[a-z][a-z0-9+.-]*://#i', $path)
+                    preg_match('#^[a-z][a-z0-9+.-]*:#i', ltrim($path, '/'))
                 )
             ) {
                 throw new UserException(gettext('Endpoint paths must be relative to the base URL.'));
@@ -286,8 +286,6 @@ class SettingsController extends ApiMutableModelControllerBase
             return ['error' => gettext('Invalid provider')];
         }
 
-        $model = $this->getModel();
-        $serverField = $model->getNodeByReference('servers.server');
         $providerStatus = json_decode(
             trim((new Backend())->configdRun('speedtest providers')),
             true
@@ -307,6 +305,7 @@ class SettingsController extends ApiMutableModelControllerBase
             return ['error' => gettext('Invalid provider')];
         }
         if ((string)$automatic === '1') {
+            $model = $this->getModel();
             if ((string)$model->autoRefresh !== '1') {
                 return [
                     'status' => 'disabled',
@@ -316,7 +315,7 @@ class SettingsController extends ApiMutableModelControllerBase
                 ];
             }
             $publicCounts = array_fill_keys(array_keys($publicProviderState), 0);
-            foreach ($serverField->iterateItems() as $node) {
+            foreach ($model->getNodeByReference('servers.server')->iterateItems() as $node) {
                 $nodeProvider = strtolower((string)$node->provider);
                 if ((string)$node->source === 'public' && isset($publicCounts[$nodeProvider])) {
                     ++$publicCounts[$nodeProvider];
@@ -367,6 +366,9 @@ class SettingsController extends ApiMutableModelControllerBase
         }
 
         Config::getInstance()->lock();
+        $this->invalidateModel();
+        $model = $this->getModel();
+        $serverField = $model->getNodeByReference('servers.server');
         $existing = [];
         foreach ($serverField->iterateItems() as $node) {
             $key = $this->serverKey(

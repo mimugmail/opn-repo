@@ -16,6 +16,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.error import URLError
 
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -102,6 +103,7 @@ class InterfaceRenderingTests(unittest.TestCase):
             fake_pkg.write_text(
                 "#!/bin/sh\n"
                 "printf '%s\\n' \"$*\" >> \"$PKG_LOG\"\n"
+                "if [ \"$1\" = query ]; then printf '0\\n'; fi\n"
                 "exit 0\n",
                 encoding="utf-8",
             )
@@ -149,6 +151,60 @@ class InterfaceRenderingTests(unittest.TestCase):
             )
             self.assertIn("preserving the existing package", completed.stdout)
             self.assertFalse(log.exists())
+
+    def test_optional_package_removal_respects_installed_dependents(self):
+        cases = [
+            ("remove-iperf3", "iperf3", "", "1", 0, "still required"),
+            ("remove-ookla", "libidn2", "", "3", 0, "still required"),
+            ("remove-ookla", "libidn2", "0", "0", 0, "installed Speedtest.net client"),
+            ("remove-ookla", "libidn2", "", "0", 0, ""),
+            ("remove-iperf3", "iperf3", "", "error", 1, "Unable to check"),
+        ]
+        for action, package, native, count, exit_status, keep_message in cases:
+            with self.subTest(package=package, native=native, dependents=count), \
+                    tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                managed = root / "managed"
+                managed.mkdir()
+                marker = managed / package
+                marker.touch()
+                log = root / "pkg.log"
+                fake_pkg = root / "pkg"
+                fake_pkg.write_text(
+                    "#!/bin/sh\n"
+                    "printf '%s\\n' \"$*\" >> \"$PKG_LOG\"\n"
+                    "case \"$*\" in\n"
+                    "  'query -e %n = \"speedtest\" %#r') printf '%s' \"$NATIVE_COUNT\" ;;\n"
+                    "  query*)\n"
+                    "    [ \"$DEPENDENT_COUNT\" != error ] || exit 70\n"
+                    "    printf '%s\\n' \"$DEPENDENT_COUNT\" ;;\n"
+                    "esac\n",
+                    encoding="utf-8",
+                )
+                fake_pkg.chmod(0o755)
+                completed = subprocess.run(
+                    ["/bin/sh", str(SCRIPT_ROOT / "install_speedtest.sh"), action],
+                    env=dict(
+                        os.environ,
+                        PATH=f"{root}:/bin:/usr/bin",
+                        PKG_LOG=str(log),
+                        NATIVE_COUNT=native,
+                        DEPENDENT_COUNT=count,
+                        OPNSENSE_SPEEDTEST_MANAGED_PACKAGES=str(managed),
+                    ),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(completed.returncode, exit_status, completed.stderr)
+                calls = log.read_text(encoding="utf-8").splitlines()
+                removals = [call for call in calls if "delete " in call]
+                if keep_message:
+                    self.assertIn(keep_message, completed.stdout + completed.stderr)
+                    self.assertTrue(marker.exists())
+                    self.assertEqual(removals, [])
+                else:
+                    self.assertFalse(marker.exists())
+                    self.assertEqual(removals, [f"-o AUTOREMOVE=no delete -y {package}"])
 
     def test_opnsense_plugin_uses_canonical_service_identity(self):
         makefile = (PLUGIN_ROOT / "Makefile").read_text(encoding="utf-8")
@@ -1339,6 +1395,22 @@ class ProviderParsingTests(unittest.TestCase):
 
 
 class HttpTransferTests(unittest.TestCase):
+    def test_measurement_endpoints_are_relative_to_the_target(self):
+        base = "https://example.test/entry"
+        self.assertEqual(
+            speedtest_http.endpoint(base, "/backend/empty.php?p=1"),
+            "https://example.test/entry/backend/empty.php?p=1",
+        )
+        for path in ("//other.example.test/ping", "https://other.example.test/ping", "/other:ping"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "must be relative"):
+                speedtest_http.endpoint(base, path)
+
+    def test_measurement_transport_never_dispatches_to_the_local_file_handler(self):
+        with mock.patch("urllib.request.FileHandler.file_open") as file_open:
+            with self.assertRaises(URLError):
+                speedtest_http.open_request("file://example.invalid/unused", 1)
+            file_open.assert_not_called()
+
     def test_upload_completes_on_slow_links_and_ramps_up_on_fast_links(self):
         for rate, overhead, minimum_rate in (
             (0.08, 0.02, 0.072),
@@ -1750,7 +1822,14 @@ class SelectionTests(unittest.TestCase):
             server_id="unsafe",
             base_url="file:///tmp/speedtest",
         )
-        adapter = FakeAdapter("librespeed", {"valid": 10.0}, [], [valid, invalid])
+        invalid_path = Server(
+            provider="librespeed",
+            name="Invalid path",
+            server_id="invalid-path",
+            base_url="https://speed.example.test",
+            ip_path="other:lookup",
+        )
+        adapter = FakeAdapter("librespeed", {"valid": 10.0}, [], [valid, invalid, invalid_path])
         orchestrator = SpeedtestOrchestrator(
             Settings(providers={"ookla": False, "librespeed": True, "cloudflare": False}),
             {"librespeed": adapter},

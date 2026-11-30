@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from statistics import mean, median
 from typing import Callable, List, Tuple
 
+from .config import is_relative_http_path
 from .errors import TransferError
 
 
@@ -27,12 +28,24 @@ def with_query(url: str, **values) -> str:
 
 
 def endpoint(base_url: str, path: str) -> str:
+    if not is_relative_http_path(path):
+        raise ValueError("Speedtest endpoint paths must be relative to the base URL")
     base = base_url.rstrip("/") + "/"
-    return urllib.parse.urljoin(base, path.lstrip("/"))
+    return urllib.parse.urljoin(base, path.strip().lstrip("/"))
 
 
 def opener():
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    client = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.UnknownHandler,
+        urllib.request.HTTPHandler,
+        urllib.request.HTTPSHandler,
+        urllib.request.HTTPDefaultErrorHandler,
+        urllib.request.HTTPRedirectHandler,
+        urllib.request.HTTPErrorProcessor,
+    ):
+        client.add_handler(handler())
+    return client
 
 
 def open_request(url: str, timeout: float, data: bytes = None, method: str = "GET"):

@@ -13,7 +13,7 @@ import time
 from typing import Dict, Iterable, List, Tuple
 from urllib.parse import urlsplit
 
-from .config import Settings, normalize_http_url
+from .config import Settings, is_relative_http_path, normalize_http_url
 from .errors import ProviderUnavailableError, ServerNotFoundError, SpeedtestError
 from .history import read_log
 from .models import ProbeResult, Server
@@ -358,10 +358,7 @@ class SpeedtestOrchestrator:
                 return None
         for field in ("download_path", "upload_path", "ping_path", "ip_path"):
             value = self._clean_public_text(getattr(server, field), 512)
-            if value and (
-                value.startswith("//")
-                or re.match(r"^[a-z][a-z0-9+.-]*://", value, re.I)
-            ):
+            if not is_relative_http_path(value):
                 return None
             setattr(server, field, value)
         server.source = "public"

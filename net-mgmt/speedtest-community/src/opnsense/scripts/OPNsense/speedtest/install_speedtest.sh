@@ -30,15 +30,32 @@ mark_managed_package() {
   touch "${MANAGED_PACKAGE_DIR}/$1"
 }
 
+reverse_dependency_count() {
+  pkg query -e "%n = \"$1\"" '%#r'
+}
+
 remove_managed_package() {
   marker="${MANAGED_PACKAGE_DIR}/$1"
   if [ ! -f "${marker}" ]; then
     echo "$1 was not installed by Speedtest; preserving the existing package."
     return 0
   fi
-  if pkg info -e "$1" >/dev/null 2>&1; then
-    pkg delete -y "$1"
+  if ! dependent_count=$(reverse_dependency_count "$1"); then
+    echo "Unable to check whether $1 is required; preserving the package." >&2
+    return 1
   fi
+  case "${dependent_count}" in
+    '') ;; # Package is already absent.
+    0) pkg -o AUTOREMOVE=no delete -y "$1" ;;
+    *[!0-9]*)
+      echo "Unable to verify the dependency count for $1; preserving the package." >&2
+      return 1
+      ;;
+    *)
+      printf '%s is still required by %s installed package(s); leaving it in place.\n' "$1" "${dependent_count}"
+      return 0
+      ;;
+  esac
   rm -f "${marker}"
   rmdir "${MANAGED_PACKAGE_DIR}" 2>/dev/null || true
 }
@@ -102,9 +119,15 @@ case "${1-}" in
   remove-ookla)
     remove_managed_package speedtest
     if [ -f "${MANAGED_PACKAGE_DIR}/libidn2" ]; then
-      if pkg delete -y libidn2 >/dev/null 2>&1; then
-        rm -f "${MANAGED_PACKAGE_DIR}/libidn2"
-        rmdir "${MANAGED_PACKAGE_DIR}" 2>/dev/null || true
+      if ! speedtest_dependencies=$(reverse_dependency_count speedtest); then
+        echo "Unable to verify that the Speedtest.net client is absent; preserving libidn2." >&2
+        exit 1
+      fi
+      # Some Ookla packages do not declare their libidn2 dependency.
+      if [ -n "${speedtest_dependencies}" ] || command -v speedtest >/dev/null 2>&1; then
+        echo "Preserving libidn2 for the installed Speedtest.net client."
+      else
+        remove_managed_package libidn2
       fi
     fi
     ;;

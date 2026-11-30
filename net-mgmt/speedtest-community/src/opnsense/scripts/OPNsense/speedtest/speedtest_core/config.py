@@ -75,6 +75,17 @@ def normalize_http_url(
     return value.rstrip("/")
 
 
+def is_relative_http_path(value: str) -> bool:
+    path = value.strip()
+    if path.startswith("//"):
+        return False
+    try:
+        parsed = urlsplit(path.lstrip("/"))
+    except ValueError:
+        return False
+    return not parsed.scheme and not parsed.netloc
+
+
 @dataclass
 class Settings:
     providers: Dict[str, bool] = field(
