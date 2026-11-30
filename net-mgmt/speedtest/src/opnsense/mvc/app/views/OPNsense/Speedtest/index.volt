@@ -1187,10 +1187,6 @@ configctl speedtest serverlist</pre>
                         </thead>
                         <tbody id="speedtest-about-dependencies"></tbody>
                     </table>
-                    <div class="help-block">
-                        {{ lang._('Third-party Python dependencies') }}:
-                        <strong id="speedtest-about-python-deps">{{ lang._('none') }}</strong>
-                    </div>
                 </div>
             </div>
         </div>
@@ -1779,10 +1775,6 @@ configctl speedtest serverlist</pre>
                     )
                     .appendTo(body);
             });
-            const externalPython = data.thirdPartyPythonDependencies || [];
-            $('#speedtest-about-python-deps').text(
-                externalPython.length ? externalPython.join(", ") : "{{ lang._('none') }}"
-            );
             $('#speedtest-about-loading').hide();
             $('#speedtest-about-content').show();
         });
