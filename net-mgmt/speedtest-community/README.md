@@ -141,11 +141,13 @@ Use **Advanced > Manage schedules** to open the OPNsense Cron editor. Select
 a schedule on install. Set a cadence that fits your bandwidth and provider
 usage policy, particularly for a shared WAN.
 
-Use **Reporting > Speedtest > Log File** to inspect start, completion, and
-failure messages. Provider state, failed probes, and transfer warnings also
-help explain missing targets or results. The route details record the
-firewall's resolved route when available; the plugin does not bind tests to a
-specific WAN or address family, change routing, or tune a traffic shaper.
+With OPNsense local logging enabled, use **Reporting > Speedtest > Log File**
+to inspect start, completion, and failure messages. Select **Informational**
+to see normal starts and completions; **Warning** filters those out.
+Provider state, failed probes, and transfer warnings also help explain missing
+targets or results. The route details record the firewall's resolved route
+when available; the plugin does not bind tests to a specific WAN or address
+family, change routing, or tune a traffic shaper.
 
 The UI, MVC controllers, configuration model, validation, configd actions, ACL,
 syslog integration, history, scheduling, and orchestration use OPNsense-standard
