@@ -1,17 +1,8 @@
 # Speedtest for OPNsense
 
 Speedtest measures WAN download, upload, latency, jitter, and target quality
-through interchangeable public and custom measurement networks. The interface
-provides provider-first labels:
-
-- Speedtest.net (Ookla)
-- LibreSpeed
-- Cloudflare
-
-Technical connection and client details are shown in **Sources and targets >
-About Speedtest**, where they can be viewed without cluttering the normal
-network selection controls. The package follows the native OPNsense
-`os-<service>` convention and is named `os-speedtest`.
+through interchangeable public and custom measurement networks. The package
+follows the native OPNsense `os-<service>` convention and is named `os-speedtest`.
 
 Target lists are refreshed automatically when the page first opens, when an
 enabled network has no saved targets, or when the configured refresh interval
@@ -20,13 +11,16 @@ not removed.
 
 ## User interface
 
-- **Measure** runs an automatic or explicitly selected test, reports live
-  status, updates the gauges with available transfer samples, and retains the
-  run timeline after completion.
-- **Results** lists saved measurements, supports text filtering, and exposes
-  provider-supplied client, ISP, network, target, selection, and geo data.
-- **Sources and targets** controls enabled networks, selection behavior, public
-  list URLs, and two separate target catalogs:
+- **Overview** starts an automatic test in one click. The three meters update
+  from live readings, then show the final measurements. Open **Measurement
+  details** to inspect the timeline, target, and route.
+- **Results** shows recent throughput and averages, lists saved measurements,
+  supports text filtering, and exposes provider-supplied client, ISP, network,
+  target, selection, and geo data.
+- **Advanced** can run a one-off test against a chosen network or target,
+  configure automatic selection, manage providers and their prerequisites,
+  and open the OPNsense scheduler. It links to each provider's data policy and
+  terms and includes two separate target catalogs:
   - **Public targets** are provider-managed, sanitized on refresh, and cannot
     be edited or deleted. Operators can only include or exclude them. A target's
     availability and inclusion preference are preserved separately, so a
@@ -36,9 +30,9 @@ not removed.
     HTTP(S) origin/path form and reject embedded credentials, query strings,
     fragments, control characters, and backslashes; endpoint paths stay relative.
 
-Providers that expose only final totals show a truthful status/elapsed-time view
-until completion. Providers that expose streamed progress drive the live
-throughput graph and gauges in real time.
+Providers that expose only final totals show status and elapsed time until
+completion, without placeholder speeds. Motion follows the browser's
+reduced-motion preference.
 
 The UI, MVC controllers, configuration model, validation, configd actions, ACL,
 syslog integration, history, scheduling, and orchestration use OPNsense-standard
@@ -57,7 +51,9 @@ provider before uninstalling the plugin if its package is no longer wanted.
 
 Runtime history is stored under `/var/db/speedtest`. Installing `os-speedtest`
 from the former `os-speedtest-community` package migrates that history while
-the existing OPNsense `speedtest` configuration section remains unchanged.
+the existing OPNsense `speedtest` configuration section is retained. The model
+turns off any legacy Ookla or NDT7 enable flag without recorded consent; it
+does not grant consent or remove targets.
 Start, completion, and failure events use the OPNsense `speedtest` syslog
 facility and are available through **Reporting > Speedtest > Log File**.
 Following OPNsense package behavior, operator configuration, history, and
@@ -242,9 +238,10 @@ pkg delete -fy os-speedtest os-speedtest-community
 pkg add work/pkg/os-speedtest-*.pkg
 ```
 
-Focused Python tests run with:
+Run the focused Python and JavaScript tests with:
 
 ```sh
 python3 -m unittest discover \
   -s net-mgmt/speedtest/tests -p 'test_*.py'
+node --test net-mgmt/speedtest/tests/test_speedtest_view.js
 ```

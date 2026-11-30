@@ -34,7 +34,8 @@ class ProviderAdapter(ABC):
         if not dependency or not dependency.get("package"):
             return {}
         package = dependency["package"]
-        available = bool(provider_status.get("available"))
+        # A detected client can be installed even when consent blocks the provider.
+        available = bool(provider_status.get("client"))
         required = bool(provider_status.get("enabled"))
         managed = package_managed_by_plugin(package)
         dependency.update(

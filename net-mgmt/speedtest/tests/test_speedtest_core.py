@@ -214,24 +214,11 @@ class InterfaceRenderingTests(unittest.TestCase):
             controller,
         )
 
-    def test_live_gauge_values_override_stylesheet_dasharray(self):
+    def test_provider_dependency_actions_share_the_status_contract(self):
         view = (
             PLUGIN_ROOT
             / "src/opnsense/mvc/app/views/OPNsense/Speedtest/index.volt"
         ).read_text(encoding="utf-8")
-        self.assertIn(".css(\n            'stroke-dasharray',", view)
-        self.assertNotIn(".attr('stroke-dasharray'", view)
-
-    def test_live_progress_animates_numbers_and_renders_streamed_result(self):
-        view = (
-            PLUGIN_ROOT
-            / "src/opnsense/mvc/app/views/OPNsense/Speedtest/index.volt"
-        ).read_text(encoding="utf-8")
-        self.assertIn("requestAnimationFrame(tick)", view)
-        self.assertIn('speedtestSetGaugeNumber("download"', view)
-        self.assertIn('speedtestSetGaugeNumber("upload"', view)
-        self.assertIn('speedtestSetGaugeNumber("latency"', view)
-        self.assertIn("speedtestRenderResult(data.result)", view)
         self.assertIn('"installprovider"', view)
         self.assertIn("removeprovider", view)
         self.assertIn("speedtestReconcileProviderDependency", view)
@@ -457,6 +444,10 @@ class ProviderParsingTests(unittest.TestCase):
                     "official": True,
                 }
                 status = ookla.status(settings)
+                self.assertFalse(status["enabled"])
+                self.assertFalse(status["available"])
+                self.assertTrue(status["dependency"]["available"])
+                self.assertFalse(status["dependency"]["installRequired"])
                 self.assertEqual(status["optionalPackage"], "speedtest")
                 self.assertEqual(status["installProvider"], "ookla")
                 self.assertFalse(status["optionalManaged"])

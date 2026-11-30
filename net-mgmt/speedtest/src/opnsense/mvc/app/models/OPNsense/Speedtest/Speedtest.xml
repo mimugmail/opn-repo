@@ -1,6 +1,6 @@
 <model>
     <mount>//OPNsense/speedtest</mount>
-    <version>1.2.0</version>
+    <version>1.2.1</version>
     <description>Multi-provider internet speed testing</description>
     <items>
         <ooklaEnabled type="BooleanField">
@@ -46,7 +46,7 @@
             <default>adaptive</default>
             <Required>Y</Required>
             <OptionValues>
-                <adaptive>Adaptive - Cloudflare preferred with history</adaptive>
+                <adaptive>Adaptive - live probes and recent results</adaptive>
                 <latency>Lowest live latency and jitter</latency>
             </OptionValues>
         </selectionMode>
