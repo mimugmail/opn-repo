@@ -1,15 +1,15 @@
 # Speedtest for OPNsense
 
 Speedtest measures WAN throughput, latency, and jitter using public and custom
-targets. This source builds `os-speedtest`, a replacement for
-`os-speedtest-community` in [mimugmail/opn-repo](https://github.com/mimugmail/opn-repo).
-The plugin is distinct from the optional `speedtest` command-line client.
+targets. This update keeps the existing `os-speedtest-community` package in
+[mimugmail/opn-repo](https://github.com/mimugmail/opn-repo). The plugin is
+distinct from the optional `speedtest` command-line client.
 
 ## Installation
 
-When `os-speedtest` is available for your OPNsense release in the enabled
+When `os-speedtest-community` is available for your OPNsense release in the enabled
 community repository, install it from **System > Firmware > Plugins**, or run
-`pkg install -r mimugmail os-speedtest`. To try the source before it is
+`pkg install -r mimugmail os-speedtest-community`. To try the source before it is
 published, use the [local package build](#package-build) below.
 
 Open **Reporting > Speedtest > Measurement** to run a test. Cloudflare and
@@ -18,25 +18,29 @@ configured default on new installations but does not run until explicitly
 acknowledged, enabled, and usable. Review each provider's terms and data
 handling under **Advanced** before enabling it.
 
-### Replace `os-speedtest-community`
+### Upgrade `os-speedtest-community`
 
-The package rename is a one-time manual switch, not an automatic package
-upgrade. The old and new packages share files and should not be installed
-together.
+An existing `os-speedtest-community` installation can upgrade in place when
+the update is published. Do not remove the plugin or its standalone clients
+before upgrading.
 
-1. Confirm the new package is available in the repository or have the built
-   package ready locally. Back up the OPNsense configuration. If present,
-   save a separate copy of the old history at
+1. Back up the OPNsense configuration. If present, save a separate copy of
+   the legacy history at
    `/usr/local/opnsense/scripts/OPNsense/speedtest/speedtest.csv` and any
    existing `/var/db/speedtest/speedtest.csv`.
-2. Remove only the legacy plugin with `pkg delete os-speedtest-community`,
-   then install `os-speedtest` as described above. Do not remove the
-   standalone `speedtest` or `speedtest-cli` client just to switch plugins.
-3. Check `pkg info -e os-speedtest`, `configctl speedtest providers`, and
+2. Upgrade through **System > Firmware**, or run
+   `pkg upgrade -r mimugmail os-speedtest-community`. If testing locally,
+   add the built package in place.
+3. Check `pkg info -e os-speedtest-community`, `configctl speedtest providers`, and
    `configctl speedtest showrecent`. If there is no new history file, the
    first history read imports the old CSV. Existing new history is not
    overwritten. The model retains the Speedtest configuration and turns off
    legacy provider flags that lack required consent.
+
+If you installed an earlier preview named `os-speedtest`, back up your data
+and remove that preview before installing `os-speedtest-community`. The two
+names share files and cannot be installed side by side. This extra step does
+not apply to upstream installations of `os-speedtest-community`.
 
 The `speedtest` configd namespace and `/ui/speedtest` location are unchanged.
 Numeric legacy tests such as `configctl speedtest run 0` still select Ookla
@@ -148,7 +152,7 @@ syslog integration, history, scheduling, and orchestration use OPNsense-standard
 PHP and Python code. HTTP/WebSocket adapters use the Python standard library.
 The only external measurement executables are optional provider packages:
 the Speedtest.net/Ookla CLI and OPNsense's `iperf3` package. Neither is
-required to install `os-speedtest`. A compatible pre-existing `speedtest` or
+required to install `os-speedtest-community`. A compatible pre-existing `speedtest` or
 `speedtest-cli` is reused without changing its ownership; the adapter
 selects the official or legacy command/JSON format from `--version` output.
 If an existing client cannot start, Speedtest reports the error and leaves
@@ -372,18 +376,18 @@ the target OPNsense ABI and architecture. The build uses the OPNsense BSD
 make plugin framework:
 
 ```sh
-bmake -C net-mgmt/speedtest package
+bmake -C net-mgmt/speedtest-community package
 ```
 
-The package is written to `net-mgmt/speedtest/work/pkg/`. Install the exact
-`os-speedtest-<version>.pkg` you built with `pkg add`. If the legacy plugin is
-installed, follow the replacement steps above first. For an existing
-`os-speedtest` installation, upgrade in place; do not delete it first.
+The package is written to `net-mgmt/speedtest-community/work/pkg/`. Install the
+exact `os-speedtest-community-<version>.pkg` you built with `pkg add`. For an
+existing `os-speedtest-community` installation, upgrade in place. Remove an
+`os-speedtest` preview first if you installed one.
 
 Run the focused Python and JavaScript tests with:
 
 ```sh
 python3 -m unittest discover \
-  -s net-mgmt/speedtest/tests -p 'test_*.py'
-node --test net-mgmt/speedtest/tests/test_speedtest_view.js
+  -s net-mgmt/speedtest-community/tests -p 'test_*.py'
+node --test net-mgmt/speedtest-community/tests/test_speedtest_view.js
 ```

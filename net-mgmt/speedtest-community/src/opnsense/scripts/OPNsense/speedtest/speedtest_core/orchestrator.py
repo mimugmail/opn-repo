@@ -122,7 +122,7 @@ class SpeedtestOrchestrator:
     def about(self) -> Dict:
         version_path = os.environ.get(
             "OPNSENSE_SPEEDTEST_VERSION",
-            "/usr/local/opnsense/version/speedtest",
+            "/usr/local/opnsense/version/speedtest-community",
         )
         package_error = ""
         try:

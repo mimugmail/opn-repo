@@ -158,9 +158,9 @@ class InterfaceRenderingTests(unittest.TestCase):
             PLUGIN_ROOT
             / "src/opnsense/mvc/app/views/OPNsense/Speedtest/index.volt"
         ).read_text(encoding="utf-8")
-        self.assertEqual(PLUGIN_ROOT.name, "speedtest")
-        self.assertIn("PLUGIN_NAME=\t\tspeedtest", makefile)
-        self.assertIn("PLUGIN_CONFLICTS=\tspeedtest-community", makefile)
+        self.assertEqual(PLUGIN_ROOT.name, "speedtest-community")
+        self.assertIn("PLUGIN_NAME=\t\tspeedtest-community\n", makefile)
+        self.assertIn("PLUGIN_CONFLICTS=\tspeedtest\n", makefile)
         self.assertIn('cssClass="fa fa-tachometer-alt fa-fw"', menu)
         self.assertIn('url="/ui/speedtest"', menu)
         self.assertIn('url="/ui/diagnostics/log/speedtest"', menu)
