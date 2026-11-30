@@ -16,7 +16,7 @@ Open **Reporting > Speedtest** to run a test. Cloudflare and
 LibreSpeed work without installing another client. Speedtest.net is the
 configured default on new installations but does not run until explicitly
 acknowledged, enabled, and usable. Review each provider's terms and data
-handling under **Advanced** before enabling it.
+handling under **Settings** before enabling it.
 
 ### Upgrade `os-speedtest-community`
 
@@ -70,7 +70,7 @@ not removed.
   detected by interface and direction; pipe creation requires a separate
   confirmed action. The update history records why each pipe changed or was
   kept.
-- **Advanced** controls automatic selection, providers, and target catalogs. To
+- **Settings** controls automatic selection, providers, and target catalogs. To
   run one test without changing your defaults, select
   **Network source** and **Measurement target**, then click **Run with these
   options**. Provider settings list capabilities and link to provider policies
@@ -136,7 +136,7 @@ HTTP providers use only HTTP(S) requests, with backend paths relative to the
 target's base URL. Target base URLs must not contain credentials, query strings,
 fragments, control characters, or backslashes. Change the **Edge endpoint**, **Public catalog
 URL**, or **Locate API URL** in the respective provider settings only if you
-intend to use another compatible service. Advanced automatic settings also
+intend to use another compatible service. The automatic settings also
 control the candidate limit per provider, latency samples, probe timeout and
 concurrency, transfer duration, and parallel streams. Transfer settings apply
 only to engines that support them.

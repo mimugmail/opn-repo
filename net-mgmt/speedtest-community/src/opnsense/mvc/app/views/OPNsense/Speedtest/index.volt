@@ -766,7 +766,7 @@
         <li class="active"><a data-toggle="tab" href="#speedtest-run">{{ lang._('Overview') }}</a></li>
         <li><a data-toggle="tab" href="#speedtest-results-history">{{ lang._('Results') }}</a></li>
         <li><a data-toggle="tab" href="#speedtest-automation">{{ lang._('Automation') }}</a></li>
-        <li><a data-toggle="tab" href="#speedtest-settings">{{ lang._('Advanced') }}</a></li>
+        <li><a data-toggle="tab" href="#speedtest-settings">{{ lang._('Settings') }}</a></li>
     </ul>
 
     <div class="tab-content content-box">
@@ -1102,7 +1102,7 @@
                         <option value="auto">{{ lang._('Automatic best target') }}</option>
                     </select>
                 </div>
-                <button class="btn btn-default" id="reportAdvancedAct" type="button" disabled>
+                <button class="btn btn-default" id="reportSettingsAct" type="button" disabled>
                     {{ lang._('Run with these options') }}
                 </button>
             </div>
@@ -2426,7 +2426,7 @@ configctl speedtest serverlist</pre>
         const available = speedtestHasProvider();
         $('#speedtest-provider-loading')
             .removeClass('alert-info alert-danger').addClass('alert-warning')
-            .text("{{ lang._('No measurement provider is available. Review providers in Advanced.') }}")
+            .text("{{ lang._('No measurement provider is available. Review providers in Settings.') }}")
             .toggle(!available);
         speedtestSyncRunControls();
     }
@@ -2893,7 +2893,7 @@ configctl speedtest serverlist</pre>
     }
 
     function speedtestSyncRunControls() {
-        $('#reportAct,#reportAdvancedAct').prop('disabled', speedtestRunRequestActive || !speedtestHasProvider());
+        $('#reportAct,#reportSettingsAct').prop('disabled', speedtestRunRequestActive || !speedtestHasProvider());
         $('#reportAct_label').text(speedtestRunRequestActive
             ? "{{ lang._('Test running') }}"
             : "{{ lang._('Start speed test') }}");
@@ -3153,7 +3153,7 @@ configctl speedtest serverlist</pre>
             speedtestRun('auto', 'auto');
         });
 
-        $('#reportAdvancedAct').click(function() {
+        $('#reportSettingsAct').click(function() {
             const selectedServer = $('#speedtest-server').find('option:selected');
             const providerSelection = $('#speedtest-provider').val() || 'auto';
             const server = selectedServer.val() || 'auto';
