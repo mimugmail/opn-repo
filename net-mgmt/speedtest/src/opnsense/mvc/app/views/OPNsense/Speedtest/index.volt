@@ -492,7 +492,9 @@
     .opn-probe-legend li + li::before {
         border-top: 2px dashed currentColor;
     }
-    .opn-selection-evidence a {
+    .opn-selection-evidence a,
+    #speedtest-result-fields a {
+        color: inherit;
         text-decoration: underline;
         overflow-wrap: anywhere;
     }
@@ -2445,7 +2447,7 @@ configctl speedtest serverlist</pre>
                     item.append(" ", $('<span>').addClass('label label-success').text("{{ lang._('Used') }}"));
                 }
                 if (endpoint.current) {
-                    item.append(" ", $('<small>').text("{{ lang._('(current catalog link)') }}"));
+                    item.append(" ", $('<small>').text("{{ lang._('(current catalog)') }}"));
                 }
                 const facts = [];
                 if (probe.error) {
