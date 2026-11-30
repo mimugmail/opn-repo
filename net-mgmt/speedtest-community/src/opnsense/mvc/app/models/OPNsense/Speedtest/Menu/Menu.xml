@@ -1,8 +1,10 @@
 <menu>
   <Reporting>
-    <Speedtest cssClass="fa fa-tachometer-alt fa-fw" VisibleName="Speedtest">
-      <Measure order="10" VisibleName="Measurement" url="/ui/speedtest"/>
-      <Log order="20" VisibleName="Log File" url="/ui/diagnostics/log/speedtest"/>
-    </Speedtest>
+    <Speedtest cssClass="fa fa-tachometer-alt fa-fw" VisibleName="Speedtest" url="/ui/speedtest"/>
   </Reporting>
+  <System>
+    <LogFiles>
+      <Speedtest url="/ui/diagnostics/log/core/speedtest"/>
+    </LogFiles>
+  </System>
 </menu>

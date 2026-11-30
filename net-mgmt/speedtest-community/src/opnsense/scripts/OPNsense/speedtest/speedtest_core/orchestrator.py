@@ -932,8 +932,19 @@ class SpeedtestOrchestrator:
                     result["samples"] = self.progress.samples()
                     self.progress.complete(result)
                 return result
-            except SpeedtestError as exc:
-                failures.append(f"{candidate.provider}/{candidate.server_id or candidate.name}: {exc}")
+            except (
+                SpeedtestError,
+                AttributeError,
+                IndexError,
+                KeyError,
+                OverflowError,
+                TypeError,
+                ValueError,
+            ) as exc:
+                detail = str(exc) or type(exc).__name__
+                failures.append(
+                    f"{candidate.provider}/{candidate.server_id or candidate.name}: {detail}"
+                )
         raise ProviderUnavailableError(
             "Speedtest failed on all selected candidates: " + "; ".join(failures)
         )

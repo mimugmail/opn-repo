@@ -12,7 +12,7 @@ community repository, install it from **System > Firmware > Plugins**, or run
 `pkg install -r mimugmail os-speedtest-community`. To try the source before it is
 published, use the [local package build](#package-build) below.
 
-Open **Reporting > Speedtest > Measurement** to run a test. Cloudflare and
+Open **Reporting > Speedtest** to run a test. Cloudflare and
 LibreSpeed work without installing another client. Speedtest.net is the
 configured default on new installations but does not run until explicitly
 acknowledged, enabled, and usable. Review each provider's terms and data
@@ -162,7 +162,7 @@ firewall address excluded so the Speedtest does not measure an already shaped
 path. On WAN-address changes, that exclusion is refreshed by the plugin hook.
 MSS clamping and every pipe update remain explicit, logged operations.
 
-With OPNsense local logging enabled, use **Reporting > Speedtest > Log File**
+With OPNsense local logging enabled, use **System > Log Files > Speedtest**
 to inspect start, completion, and failure messages. Select **Informational**
 to see normal starts and completions; **Warning** filters those out.
 Provider state, failed probes, and transfer warnings also help explain missing
@@ -197,7 +197,9 @@ logs survive upgrades or a normal uninstall so reinstalling does not erase
 measurements. Ephemeral progress/lock files are removed during deinstall, and
 the existing **Clear history** action provides an explicit data purge. Provider
 packages use the normal OPNsense package lifecycle; pre-existing packages remain
-operator-owned, while plugin-owned packages are reconciled before uninstall.
+operator-owned. Packages installed by Speedtest, and their ownership markers,
+remain installed across a normal plugin uninstall/reinstall so later removal
+does not mistake them for operator-owned packages.
 
 ### Provider architecture
 
@@ -222,8 +224,7 @@ plugin deliberately surfaces trust and data-flow differences:
 - Cloudflare's service page documents IP truncation and anonymized measurement
   sharing. Its `/__down`/`/__up` endpoints are not a versioned CLI contract.
 - M-Lab publishes NDT results and client/router IP data under CC0. The plugin
-  requires consent; schedule no more than four automated tests per day, as
-  recommended by M-Lab.
+  requires explicit consent.
 - iperf3 is an operator-managed peer-to-peer test with no public service and no
   automatic publication by the adapter.
 

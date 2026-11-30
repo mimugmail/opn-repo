@@ -20,6 +20,24 @@ def package_managed_by_plugin(package: str) -> bool:
     return os.path.isfile(os.path.join(directory, package))
 
 
+def transfer_progress_callback(progress, provider: str, target: str):
+    def report(direction, mbps, elapsed, percent):
+        if progress is None:
+            return
+        progress.sample(direction, mbps, elapsed, percent)
+        progress.update(
+            f"measuring-{direction}",
+            f"Measuring {direction} at {mbps:.1f} Mbps",
+            (48 + percent * 0.24) if direction == "download" else (72 + percent * 0.2),
+            provider=provider,
+            target=target,
+            direction=direction,
+            currentMbps=round(mbps, 2),
+        )
+
+    return report
+
+
 class ProviderAdapter(ABC):
     provider_id = ""
     label = ""

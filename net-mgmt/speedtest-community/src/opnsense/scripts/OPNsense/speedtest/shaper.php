@@ -126,7 +126,7 @@ function finish($result)
     }
     $msg = $result['message'] ?? $result['status'];
     // reopen: saving the config switches the syslog identity
-    openlog('speedtest', LOG_ODELAY, LOG_USER);
+    openlog('speedtest', LOG_ODELAY, LOG_LOCAL4);
     syslog($result['status'] == 'error' ? LOG_ERR : LOG_NOTICE, 'shaper: ' . $msg);
     if (($GLOBALS['action'] ?? '') == 'set' && $result['status'] != 'disabled') {
         history_add($result);
@@ -640,7 +640,7 @@ if ($action == 'clearhistory') {
     exit(0);
 }
 
-openlog('speedtest', LOG_ODELAY, LOG_USER);
+openlog('speedtest', LOG_ODELAY, LOG_LOCAL4);
 $lock = fopen(LOCK_FILE, 'a+');
 if ($action != 'rules' && !flock($lock, LOCK_EX | LOCK_NB)) {
     finish(['status' => 'error', 'message' => 'another shaper update is running']);

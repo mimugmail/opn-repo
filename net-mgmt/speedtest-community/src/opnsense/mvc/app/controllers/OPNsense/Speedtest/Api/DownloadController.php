@@ -28,6 +28,7 @@
 namespace OPNsense\Speedtest\Api;
 
 use OPNsense\Base\ApiControllerBase;
+use OPNsense\Core\Backend;
 
 class DownloadController extends ApiControllerBase
 {
@@ -39,29 +40,16 @@ class DownloadController extends ApiControllerBase
         $this->response->setStatusCode(200, "OK");
         $this->response->setContentType('text/csv', 'UTF-8');
         $this->response->setHeader("Content-Disposition", "attachment; filename=\"speedtest.csv\"");
+        if (!is_file(self::DATA_CSV) && !is_file(self::LEGACY_DATA_CSV)) {
+            (new Backend())->configdRun('speedtest showlog');
+        }
         if (is_file(self::DATA_CSV)) {
             $data = file_get_contents(self::DATA_CSV);
         } elseif (is_file(self::LEGACY_DATA_CSV)) {
             $data = file_get_contents(self::LEGACY_DATA_CSV);
         } else {
-            $data = implode(',', [
-                'Timestamp',
-                'ClientIp',
-                'ServerId',
-                'ServerName',
-                'Country',
-                'DlSpeed',
-                'UlSpeed',
-                'Latency',
-                'Link',
-                'Provider',
-                'Jitter',
-                'SelectionMethod',
-                'Engine',
-                'DetailsJson',
-                'PacketLoss',
-                'PacketLossMethod'
-            ]) . PHP_EOL;
+            $this->response->setStatusCode(503, "Service Unavailable");
+            $data = '';
         }
         $this->response->setContent($data);
     }

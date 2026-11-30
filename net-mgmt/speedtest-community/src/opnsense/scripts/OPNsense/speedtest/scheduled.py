@@ -24,12 +24,6 @@ SCRIPT = Path(
 CONFIG = Path(
     os.environ.get("OPNSENSE_SPEEDTEST_CONFIG", "/conf/config.xml")
 )
-STATE = Path(
-    os.environ.get(
-        "OPNSENSE_SPEEDTEST_SCHEDULE_STATE",
-        "/var/db/speedtest/scheduled.json",
-    )
-)
 PAUSE_SECONDS = 10
 
 
@@ -65,18 +59,11 @@ def run_measurement() -> Dict:
     return payload if isinstance(payload, dict) else {"error": "Invalid Speedtest response"}
 
 
-def save_state(payload: Dict) -> None:
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    temporary = STATE.with_suffix(STATE.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
-    os.replace(temporary, STATE)
-
-
 def run() -> Dict:
     count = measurement_count()
     results = []
     errors = []
-    syslog.openlog("speedtest", 0, syslog.LOG_USER)
+    syslog.openlog("speedtest", 0, syslog.LOG_LOCAL4)
     for index in range(count):
         if index:
             time.sleep(PAUSE_SECONDS)
@@ -108,7 +95,6 @@ def run() -> Dict:
     }
     if not results:
         output["error"] = errors[-1] if errors else "No scheduled measurement completed"
-    save_state(output)
     return output
 
 

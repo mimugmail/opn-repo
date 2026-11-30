@@ -258,11 +258,15 @@ def statistics_result() -> Dict:
 
 
 def clear_history() -> None:
-    path = history_path()
-    paths = [path]
-    if path == DEFAULT_HISTORY_PATH:
-        paths.append(LEGACY_HISTORY_PATH)
-    for candidate in paths:
-        if os.path.exists(candidate):
-            os.unlink(candidate)
     ensure_history()
+    path = history_path()
+    with open(path, "a+", encoding="utf-8", newline="") as stream:
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        stream.seek(0)
+        stream.truncate()
+        csv.writer(stream).writerow(FIELDS)
+    if path == DEFAULT_HISTORY_PATH:
+        try:
+            os.unlink(LEGACY_HISTORY_PATH)
+        except FileNotFoundError:
+            pass

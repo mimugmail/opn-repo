@@ -5,7 +5,7 @@ import datetime
 import statistics
 import time
 from typing import Dict, List
-from .base import ProviderAdapter
+from .base import ProviderAdapter, transfer_progress_callback
 from ..config import Settings, normalize_http_url
 from ..errors import ProviderUnavailableError
 from ..http import (
@@ -151,20 +151,9 @@ class CloudflareAdapter(ProviderAdapter):
             raise ProviderUnavailableError(f"Edge latency probe failed: {probe.error}")
         download_url = endpoint(server.base_url, server.download_path)
         upload_url = endpoint(server.base_url, server.upload_path)
-        def report_transfer(direction, mbps, elapsed, percent):
-            if progress is not None:
-                progress.sample(direction, mbps, elapsed, percent)
-                progress.update(
-                    f"measuring-{direction}",
-                    f"Measuring {direction} at {mbps:.1f} Mbps",
-                    (48 + percent * 0.24)
-                    if direction == "download"
-                    else (72 + percent * 0.2),
-                    provider=self.provider_id,
-                    target=server.selection_name,
-                    direction=direction,
-                    currentMbps=round(mbps, 2),
-                )
+        report_transfer = transfer_progress_callback(
+            progress, self.provider_id, server.selection_name
+        )
 
         download, download_warnings = timed_download(
             lambda stream: with_query(

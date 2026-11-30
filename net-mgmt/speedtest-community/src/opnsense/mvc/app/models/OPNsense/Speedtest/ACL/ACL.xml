@@ -5,7 +5,7 @@
             <pattern>api/speedtest/service/*</pattern>
             <pattern>api/speedtest/settings/*</pattern>
             <pattern>api/speedtest/download/*</pattern>
-            <pattern>ui/diagnostics/log/speedtest</pattern>
+            <pattern>ui/diagnostics/log/core/speedtest</pattern>
             <pattern>api/diagnostics/log/core/speedtest/*</pattern>
         </patterns>
     </page-reporting-speedtest>

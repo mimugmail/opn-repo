@@ -69,12 +69,11 @@ class ScheduledMeasurementTests(unittest.TestCase):
         self.assertEqual(result["error"], "Automatic Speedtest timed out after 360 seconds")
         self.assertIn("auto", run.call_args.args[0])
 
-    @mock.patch.object(scheduled, "save_state")
     @mock.patch.object(scheduled.time, "sleep")
     @mock.patch.object(scheduled, "run_measurement")
     @mock.patch.object(scheduled, "measurement_count", return_value=3)
     def test_scheduled_run_keeps_successful_automatic_results(
-        self, _count, run_measurement, sleep, save_state
+        self, _count, run_measurement, sleep
     ):
         run_measurement.side_effect = [
             {"provider": "cloudflare", "download": 100.0, "upload": 20.0},
@@ -88,20 +87,17 @@ class ScheduledMeasurementTests(unittest.TestCase):
         self.assertEqual(result["download"], 100.0)
         self.assertEqual(result["upload"], 20.0)
         self.assertEqual(sleep.call_count, 2)
-        save_state.assert_called_once_with(result)
 
-    @mock.patch.object(scheduled, "save_state")
     @mock.patch.object(scheduled.time, "sleep")
     @mock.patch.object(scheduled, "run_measurement", return_value={"error": "offline"})
     @mock.patch.object(scheduled, "measurement_count", return_value=1)
     def test_scheduled_run_reports_total_failure(
-        self, _count, _run_measurement, _sleep, save_state
+        self, _count, _run_measurement, _sleep
     ):
         result = scheduled.run()
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["completed"], 0)
         self.assertEqual(result["error"], "offline")
-        save_state.assert_called_once_with(result)
 
 
 class InterfaceRenderingTests(unittest.TestCase):
@@ -283,8 +279,9 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn("PLUGIN_NAME=\t\tspeedtest-community\n", makefile)
         self.assertIn("PLUGIN_CONFLICTS=\tspeedtest\n", makefile)
         self.assertIn('cssClass="fa fa-tachometer-alt fa-fw"', menu)
-        self.assertIn('url="/ui/speedtest"', menu)
-        self.assertIn('url="/ui/diagnostics/log/speedtest"', menu)
+        self.assertIn('VisibleName="Speedtest" url="/ui/speedtest"', menu)
+        self.assertIn('url="/ui/diagnostics/log/core/speedtest"', menu)
+        self.assertNotIn('VisibleName="Measurement"', menu)
         self.assertIn('class="fa fa-tachometer-alt fa-fw opn-speedtest-mark"', view)
         self.assertNotIn("<svg class=\"opn-speedtest-mark\"", view)
         self.assertIn("speedtest-provider-overview-body", view)
@@ -310,7 +307,7 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn("PKG_UPGRADE", deinstall)
         self.assertIn("/var/run/opnsense-speedtest-progress.json", deinstall)
         self.assertNotIn("rm -rf /var/db/speedtest\n", deinstall)
-        self.assertIn("/var/db/speedtest/managed-packages", deinstall)
+        self.assertNotIn("/var/db/speedtest/managed-packages", deinstall)
         syslog = (
             PLUGIN_ROOT
             / "src/etc/inc/plugins.inc.d/speedtest.inc"
@@ -1936,6 +1933,24 @@ class SelectionTests(unittest.TestCase):
         self.assertIsNone(endpoints["ookla"])
         self.assertTrue(saved["fallbackErrors"])
 
+    def test_auto_retries_next_provider_when_output_parsing_fails(self):
+        runs = []
+
+        class MalformedAdapter(FakeAdapter):
+            def run(self, server, settings, progress=None):
+                raise ValueError("malformed provider payload")
+
+        adapters = {
+            "ookla": FakeAdapter("ookla", {"100": 80.0}, runs),
+            "librespeed": MalformedAdapter("librespeed", {"libre": 5.0}, runs),
+            "cloudflare": FakeAdapter("cloudflare", {"edge": 20.0}, runs),
+        }
+        result = SpeedtestOrchestrator(
+            self.configured_settings(), adapters
+        ).run("auto", "auto")
+        self.assertEqual(result["provider"], "cloudflare")
+        self.assertIn("malformed provider payload", result["selection"]["fallbackErrors"][0])
+
     def test_legacy_numeric_ookla_selection_does_not_discover_servers(self):
         runs = []
 
@@ -2037,6 +2052,20 @@ class SelectionTests(unittest.TestCase):
 
 
 class HistoryTests(unittest.TestCase):
+    def test_clear_truncates_active_history_without_replacing_its_inode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "speedtest.csv"
+            with mock.patch.dict(
+                os.environ, {"OPNSENSE_SPEEDTEST_HISTORY": str(path)}
+            ):
+                append_result({"timestamp": "2026-11-30T00:00:00Z"})
+                inode = path.stat().st_ino
+                clear_history()
+                self.assertEqual(path.stat().st_ino, inode)
+                self.assertEqual(read_log(), [])
+                with path.open("r", encoding="utf-8", newline="") as stream:
+                    self.assertEqual(next(csv.reader(stream)), FIELDS)
+
     def test_history_migrates_to_the_standard_opnsense_data_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "var/db/speedtest/speedtest.csv"
