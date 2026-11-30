@@ -99,7 +99,12 @@ The baseline must be reduced, not expanded, during normal maintenance. Pull
 requests check affected package roots, plus all packages for shared `Mk`,
 `Scripts`, `Templates`, root Make changes, `.github/workflows/opnsense.yml`, or
 `.github/ci` gate baselines. Pushes to `main` and manual runs check all
-packages.
+packages. For a manual workflow run, set `base_sha` to the full commit SHA
+from the target branch (for example, `main`), available in the checkout
+history. Host and VM checks use its merge base with the dispatched head, not
+just the last commit. Changed paths may contain spaces and Unicode; paths
+that Git must C-quote (for example, those containing newlines) are rejected
+explicitly.
 
 The initial ShellCheck debt is recorded in
 `.github/ci/shellcheck-baseline.txt`. Unchanged entries may retain existing
@@ -129,24 +134,23 @@ Then select all packages and run the guest wrapper:
 
 ```sh
 CI_PACKAGES="$(Scripts/ci-packages.sh list --scope full | paste -sd' ' -)"
-export CI_PACKAGES
-export CI_CHANGED_FILES=__NONE__
+CI_BASE_SHA="$(git merge-base origin/main HEAD)"
+CI_HEAD_SHA="$(git rev-parse HEAD)"
+export CI_PACKAGES CI_BASE_SHA CI_HEAD_SHA
 Scripts/ci-opnsense.sh
 ```
 
 For a pull request, pass a package list selected from the base and head commits:
 
 ```sh
+CI_BASE_SHA="$(git merge-base origin/main HEAD)"
+CI_HEAD_SHA="$(git rev-parse HEAD)"
 CI_PACKAGES="$(
     Scripts/ci-packages.sh list --scope changed \
-        --base "$(git merge-base origin/main HEAD)" \
-        --head HEAD |
+        --base "${CI_BASE_SHA}" --head "${CI_HEAD_SHA}" |
         paste -sd' ' -
 )"
-export CI_PACKAGES
-CI_CHANGED_FILES="$(git diff --name-only "$(
-    git merge-base origin/main HEAD)" HEAD | paste -sd' ' -)"
-export CI_CHANGED_FILES
+export CI_PACKAGES CI_BASE_SHA CI_HEAD_SHA
 Scripts/ci-opnsense.sh
 ```
 

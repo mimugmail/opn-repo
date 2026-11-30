@@ -37,35 +37,30 @@ changed_packages()
 	git -C "${PLUGINSDIR}" rev-parse --verify "${head}^{commit}" >/dev/null
 	base=$(git -C "${PLUGINSDIR}" merge-base "${base}" "${head}")
 
-	changed=$(
-		git -C "${PLUGINSDIR}" diff --no-renames \
-		    --name-only "${base}" "${head}" --
-	)
+	changed=$("${SCRIPTSDIR}/ci-git.sh" paths "${base}" "${head}" --)
 
-	all=
-	for path in ${changed}; do
+	while IFS= read -r path; do
 		case "${path}" in
 		Makefile|Mk/*|Scripts/*|Templates/*|Keywords/*|ruleset.xml|\
 		.github/workflows/opnsense.yml|.github/ci/*)
-			all=yes
-			break
+			package_roots
+			return
 			;;
 		esac
-	done
+	done <<EOF
+${changed}
+EOF
 
-	if [ "${all}" = yes ]; then
-		package_roots
-		return
-	fi
-
-	for path in ${changed}; do
+	while IFS= read -r path; do
 		package=$(printf '%s\n' "${path}" |
 		    awk -F/ 'NF >= 2 { print $1 "/" $2 }')
 		if [ -n "${package}" ] &&
 		    [ -f "${PLUGINSDIR}/${package}/Makefile" ]; then
 			printf '%s\n' "${package}"
 		fi
-	done | LC_ALL=C sort -u
+	done <<EOF | LC_ALL=C sort -u
+${changed}
+EOF
 }
 
 select_packages()
@@ -150,39 +145,31 @@ EOF
 
 changed_file()
 {
-	expected=$1
-
-	[ "${changed_files}" != __NONE__ ] || return 1
-
-	for candidate in ${changed_files}; do
-		[ "${candidate}" = "${expected}" ] && return 0
-	done
-
-	return 1
+	grep -Fxq -e "$1" <<EOF
+${changed_files}
+EOF
 }
 
 changed_package()
 {
 	expected=$1
 
-	[ "${changed_files}" != __NONE__ ] || return 1
-
-	for candidate in ${changed_files}; do
+	while IFS= read -r candidate; do
 		case "${candidate}" in
 		"${expected}"/*)
 			return 0
 			;;
 		esac
-	done
+	done <<EOF
+${changed_files}
+EOF
 
 	return 1
 }
 
 check_changed_style()
 {
-	[ "${changed_files}" != __NONE__ ] || return 0
-
-	for changed_source in ${changed_files}; do
+	while IFS= read -r changed_source; do
 		[ -f "${PLUGINSDIR}/${changed_source}" ] || continue
 		case "${changed_source}" in
 		*/src/etc/inc/*.php|*/src/etc/inc/*.inc|*/src/opnsense/*.php)
@@ -195,7 +182,9 @@ check_changed_style()
 			    "${PLUGINSDIR}/${changed_source}"
 			;;
 		esac
-	done
+	done <<EOF
+${changed_files}
+EOF
 }
 
 check_sweep_diff()
@@ -206,21 +195,24 @@ check_sweep_diff()
 		exit 1
 	}
 
-	changes=$(git -C "${PLUGINSDIR}" diff --name-only)
+	changes=$("${SCRIPTSDIR}/ci-git.sh" paths --)
 	failed=
-	for sweep_file in ${changes}; do
+	while IFS= read -r sweep_file; do
+		[ -n "${sweep_file}" ] || continue
 		if changed_file "${sweep_file}"; then
 			echo ">>> Sweep changed a file modified by this change: ${sweep_file}" >&2
-			git -C "${PLUGINSDIR}" diff -- "${sweep_file}" >&2
+			git --literal-pathspecs -C "${PLUGINSDIR}" diff -- "${sweep_file}" >&2
 			failed=yes
-		elif ! grep -Fxq "${sweep_file}" "${baseline}"; then
+		elif ! grep -Fxq -e "${sweep_file}" "${baseline}"; then
 			echo ">>> Sweep changed a file outside the known baseline: ${sweep_file}" >&2
-			git -C "${PLUGINSDIR}" diff -- "${sweep_file}" >&2
+			git --literal-pathspecs -C "${PLUGINSDIR}" diff -- "${sweep_file}" >&2
 			failed=yes
 		else
 			echo ">>> Known sweep baseline: ${sweep_file}"
 		fi
-	done
+	done <<EOF
+${changes}
+EOF
 
 	[ -z "${failed}" ] || exit 1
 
@@ -234,12 +226,16 @@ check_sweep_diff()
 run_packages()
 {
 	packages=${CI_PACKAGES-}
-	changed_files=${CI_CHANGED_FILES-__NONE__}
 
 	[ -n "${packages}" ] || {
 		echo ">>> CI_PACKAGES is not set." >&2
 		exit 2
 	}
+	[ -n "${CI_BASE_SHA-}" ] && [ -n "${CI_HEAD_SHA-}" ] || {
+		echo ">>> CI_BASE_SHA and CI_HEAD_SHA are required for package checks." >&2
+		exit 2
+	}
+	changed_files=$("${SCRIPTSDIR}/ci-git.sh" paths "${CI_BASE_SHA}" "${CI_HEAD_SHA}" --)
 
 	if ! git -C "${PLUGINSDIR}" diff --quiet ||
 	    ! git -C "${PLUGINSDIR}" diff --cached --quiet; then

@@ -65,7 +65,7 @@ git rev-parse --verify "${head}^{commit}" >/dev/null
 base=$(git merge-base "${base}" "${head}")
 git diff --check "${base}" "${head}"
 
-git diff --no-renames --diff-filter=ACMR --name-only "${base}" "${head}" -- \
+Scripts/ci-git.sh paths --diff-filter=ACMR "${base}" "${head}" -- \
     > "${tmp_dir}/changed-files"
 if ! command -v shellcheck >/dev/null 2>&1; then
 	echo ">>> shellcheck is required for the source submission gate." >&2
@@ -85,7 +85,7 @@ find . \
     > "${tmp_dir}/changed-shell-files"
 while IFS= read -r changed_file; do
 	[ -f "${changed_file}" ] || continue
-	case $(sed -n '1p' "${changed_file}") in
+	case $(sed -n '1p' < "${changed_file}") in
 		'#!/bin/sh'*|'#!/usr/bin/env sh'*)
 			printf '%s\n' "${changed_file}" \
 			    >> "${tmp_dir}/changed-shell-files"
@@ -97,15 +97,15 @@ LC_ALL=C sort -u "${tmp_dir}/changed-shell-files" \
     > "${tmp_dir}/shell-files"
 shellcheck_failed=
 while IFS= read -r script; do
-	if grep -Fxq "${script}" "${tmp_dir}/changed-files" ||
-	    ! grep -Fxq "${script}" "${shell_baseline}"; then
-		if ! shellcheck -s sh "${script}"; then
+	if grep -Fxq -e "${script}" "${tmp_dir}/changed-files" ||
+	    ! grep -Fxq -e "${script}" "${shell_baseline}"; then
+		if ! shellcheck -s sh -- "${script}"; then
 			shellcheck_failed=yes
 		fi
 		continue
 	fi
 
-	if ! shellcheck -s sh "${script}" >/dev/null 2>&1; then
+	if ! shellcheck -s sh -- "${script}" >/dev/null 2>&1; then
 		echo ">>> Known ShellCheck baseline: ${script}"
 	fi
 done < "${tmp_dir}/shell-files"
@@ -115,10 +115,11 @@ while IFS= read -r changed_file; do
 	[ -f "${changed_file}" ] || continue
 	case "${changed_file}" in
 		Scripts/*|*.sh|*/src/etc/rc.d/*|*/scripts/*)
-			case $(sed -n '1p' "${changed_file}") in
+			case $(sed -n '1p' < "${changed_file}") in
 			'#!'*)
 				mode=$(
-					git ls-tree "${head}" -- "${changed_file}" |
+					git --literal-pathspecs ls-tree "${head}" -- \
+					    "${changed_file}" |
 					    awk '{ print $1 }'
 				)
 				[ "${mode}" = 100755 ] || {
@@ -136,10 +137,10 @@ binary_exceptions="${PLUGINSDIR}/.github/ci/binary-exceptions.txt"
 	echo ">>> Missing binary exception manifest: ${binary_exceptions}" >&2
 	exit 1
 }
-git diff --no-renames --diff-filter=AM --name-only "${base}" "${head}" -- \
+Scripts/ci-git.sh paths --diff-filter=AM "${base}" "${head}" -- \
     '*.pkg' > "${tmp_dir}/binary-artifacts"
 while IFS= read -r artifact; do
-	if ! grep -Fxq "${artifact}" "${binary_exceptions}"; then
+	if ! grep -Fxq -e "${artifact}" "${binary_exceptions}"; then
 		echo ">>> Precompiled package needs a maintainer exception: ${artifact}" >&2
 		exit 1
 	fi

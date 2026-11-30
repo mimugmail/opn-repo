@@ -6,6 +6,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Full commit SHA from the comparison target branch
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -34,40 +39,29 @@ jobs:
 
       - name: Validate CI files and select packages
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
 
-          # shellcheck disable=SC2153
-          base_sha="${BASE_SHA}"
-          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
-            base_sha="$(git merge-base "${base_sha}" "${HEAD_SHA}")"
-          elif [[ -z "${base_sha}" || "${base_sha}" =~ ^0+$ ]]; then
-            base_sha="$(git rev-parse "${HEAD_SHA}^")"
-          fi
+          comparison_base="$(
+            Scripts/ci-git.sh base "${EVENT_NAME}" "${BASE_SHA}" "${HEAD_SHA}"
+          )"
 
           Scripts/ci-host-checks.sh \
-            --base "${base_sha}" \
+            --base "${comparison_base}" \
             --head "${HEAD_SHA}"
 
-          changed_files="$(
-            git diff --no-renames --name-only "${base_sha}" "${HEAD_SHA}"
-          )"
-          if [[ -z "${changed_files}" ]]; then
-            echo "CI_CHANGED_FILES=__NONE__" >> "${GITHUB_ENV}"
-          else
-            echo "CI_CHANGED_FILES=$(printf '%s\n' "${changed_files}" |
-              paste -sd' ' -)" >> "${GITHUB_ENV}"
-          fi
+          printf 'CI_BASE_SHA=%s\nCI_HEAD_SHA=%s\n' "${comparison_base}" "${HEAD_SHA}" \
+            >> "${GITHUB_ENV}"
 
           if [[ "${EVENT_NAME}" == "pull_request" ]]; then
             scope=changed
             packages="$(
               Scripts/ci-packages.sh list \
                 --scope "${scope}" \
-                --base "${base_sha}" \
+                --base "${comparison_base}" \
                 --head "${HEAD_SHA}"
             )"
           else
@@ -91,7 +85,7 @@ jobs:
           copyback: false
           mem: 6144
           cache-after-prepare: true
-          envs: CI_PACKAGES CI_CHANGED_FILES
+          envs: CI_PACKAGES CI_BASE_SHA CI_HEAD_SHA
           prepare: |
             pkg update -f
             pkg upgrade -y php85
