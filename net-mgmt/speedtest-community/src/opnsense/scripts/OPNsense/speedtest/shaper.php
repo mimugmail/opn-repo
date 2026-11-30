@@ -99,6 +99,7 @@ const RAISE_HOLD = 2;
 const CSV_TIMESTAMP = 0;
 const CSV_DOWNLOAD = 5;
 const CSV_UPLOAD = 6;
+const CSV_DETAILS = 13;
 
 // per direction: rule direction, csv column and the names used when creating
 const DIRECTIONS = [
@@ -300,7 +301,8 @@ function speedtest_days($days)
         while (($row = fgetcsv($fh, 0, ',', '"', '\\')) !== false) {
             if (isset($row[CSV_UPLOAD]) && is_numeric($row[CSV_TIMESTAMP]) && $row[CSV_TIMESTAMP] >= $since &&
                 is_numeric($row[CSV_DOWNLOAD]) && is_numeric($row[CSV_UPLOAD]) &&
-                $row[CSV_DOWNLOAD] > 0 && $row[CSV_UPLOAD] > 0) {
+                $row[CSV_DOWNLOAD] > 0 && $row[CSV_UPLOAD] > 0 &&
+                speedtest_capacity_result($row)) {
                 // day 0 the last 24 hours; a result at the very start of the window counts for the oldest day
                 $day = min($days - 1, intdiv(max(0, $now - (int)$row[CSV_TIMESTAMP]), 86400));
                 $hours[$day][intdiv((int)$row[CSV_TIMESTAMP], 3600)][] = $row;
@@ -324,6 +326,18 @@ function speedtest_days($days)
         }, $hours);
     }
     return $result;
+}
+
+function speedtest_capacity_result($row)
+{
+    if (empty($row[CSV_DETAILS])) {
+        return true;
+    }
+    $details = json_decode($row[CSV_DETAILS], true);
+    if (!is_array($details) || !isset($details['network']['protocol'])) {
+        return true;
+    }
+    return strtolower((string)$details['network']['protocol']) !== 'udp';
 }
 
 /**

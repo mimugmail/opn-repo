@@ -765,7 +765,7 @@
     <ul class="nav nav-tabs" data-tabs="tabs" id="speedtest-tabs">
         <li class="active"><a data-toggle="tab" href="#speedtest-run">{{ lang._('Overview') }}</a></li>
         <li><a data-toggle="tab" href="#speedtest-results-history">{{ lang._('Results') }}</a></li>
-        <li><a data-toggle="tab" href="#speedtest-shaper">{{ lang._('Traffic shaping') }}</a></li>
+        <li><a data-toggle="tab" href="#speedtest-automation">{{ lang._('Automation') }}</a></li>
         <li><a data-toggle="tab" href="#speedtest-settings">{{ lang._('Advanced') }}</a></li>
     </ul>
 
@@ -989,10 +989,10 @@
             </div>
         </div>
 
-        <div class="tab-pane fade" id="speedtest-shaper">
-            <h2>{{ lang._('Traffic shaping') }}</h2>
+        <div class="tab-pane fade" id="speedtest-automation">
+            <h2>{{ lang._('Automation') }}</h2>
             <div class="alert alert-warning">
-                {{ lang._('Automatic shaping is disabled by default. Enable it only after reviewing the selected WAN interface and existing traffic-shaper rules. Speedtest traffic itself is excluded from rules created here.') }}
+                {{ lang._('Scheduled measurements and automatic shaping are disabled independently and are both off by default. Enable shaping only after reviewing the selected WAN interface and existing traffic-shaper rules. Speedtest traffic itself is excluded from rules created here.') }}
             </div>
             <div class="alert opn-shaper-status" id="speedtest-shaper-status"
                  role="status" aria-live="polite" style="display:none"></div>
@@ -1217,8 +1217,8 @@
                     </div>
                     <code>configctl speedtest scheduled</code>
                 </div>
-                <button class="btn btn-default" id="openTrafficShapingAct" type="button">
-                    <i class="fa fa-clock-o" aria-hidden="true"></i> {{ lang._('Traffic shaping') }}
+                <button class="btn btn-default" id="openAutomationAct" type="button">
+                    <i class="fa fa-clock-o" aria-hidden="true"></i> {{ lang._('Automation') }}
                 </button>
             </div>
             <div class="content-box" style="padding-bottom:1.5rem">
@@ -2979,13 +2979,13 @@ configctl speedtest serverlist</pre>
                 $("#{{serverGrid['table_id']}}").bootgrid("reload");
             } else if (target === '#speedtest-results-history') {
                 speedtestResultsReload();
-            } else if (target === '#speedtest-shaper') {
+            } else if (target === '#speedtest-automation') {
                 speedtestShaperMssReload();
                 speedtestShaperHistoryReload();
             }
         });
-        $('#openTrafficShapingAct').click(function() {
-            $('#speedtest-tabs a[href="#speedtest-shaper"]').tab('show');
+        $('#openAutomationAct').click(function() {
+            $('#speedtest-tabs a[href="#speedtest-automation"]').tab('show');
         });
         $('#speedtest-results-search').on('input', function() {
             speedtestRenderResults($(this).val());

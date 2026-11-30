@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -59,15 +60,22 @@ class ScheduledMeasurementTests(unittest.TestCase):
             )
             self.assertEqual(scheduled.measurement_count(config), 3)
 
-    @mock.patch.object(
-        scheduled.subprocess,
-        "run",
-        side_effect=subprocess.TimeoutExpired(["opn_speedtest.py"], 360),
-    )
-    def test_automatic_measurement_timeout_does_not_abort_the_batch(self, run):
+    @mock.patch.object(scheduled.os, "killpg")
+    @mock.patch.object(scheduled.subprocess, "Popen")
+    def test_automatic_measurement_timeout_terminates_its_process_group(
+        self, popen, killpg
+    ):
+        process = popen.return_value
+        process.pid = 1234
+        process.communicate.side_effect = [
+            subprocess.TimeoutExpired(["opn_speedtest.py"], 360),
+            ("", ""),
+        ]
         result = scheduled.run_measurement()
         self.assertEqual(result["error"], "Automatic Speedtest timed out after 360 seconds")
-        self.assertIn("auto", run.call_args.args[0])
+        self.assertIn("auto", popen.call_args.args[0])
+        self.assertTrue(popen.call_args.kwargs["start_new_session"])
+        killpg.assert_called_once_with(1234, signal.SIGTERM)
 
     @mock.patch.object(scheduled.time, "sleep")
     @mock.patch.object(scheduled, "run_measurement")
@@ -308,6 +316,16 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn("/var/run/opnsense-speedtest-progress.json", deinstall)
         self.assertNotIn("rm -rf /var/db/speedtest\n", deinstall)
         self.assertNotIn("/var/db/speedtest/managed-packages", deinstall)
+        settings_controller = (
+            PLUGIN_ROOT
+            / "src/opnsense/mvc/app/controllers/OPNsense/Speedtest/Api/SettingsController.php"
+        ).read_text(encoding="utf-8")
+        self.assertIn("array_key_exists('shaper', $posted)", settings_controller)
+        shaper_script = (
+            SCRIPT_ROOT / "shaper.php"
+        ).read_text(encoding="utf-8")
+        self.assertIn("speedtest_capacity_result", shaper_script)
+        self.assertIn("strtolower((string)$details['network']['protocol']) !== 'udp'", shaper_script)
         syslog = (
             PLUGIN_ROOT
             / "src/etc/inc/plugins.inc.d/speedtest.inc"

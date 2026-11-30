@@ -6,6 +6,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import syslog
@@ -41,20 +42,35 @@ def measurement_count(config_path: Path = CONFIG) -> int:
 
 def run_measurement() -> Dict:
     try:
-        completed = subprocess.run(
+        process = subprocess.Popen(
             [sys.executable, str(SCRIPT), "run", "auto", "auto"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            check=False,
-            timeout=360,
+            start_new_session=True,
         )
-    except subprocess.TimeoutExpired:
-        return {"error": "Automatic Speedtest timed out after 360 seconds"}
+        try:
+            stdout, stderr = process.communicate(timeout=360)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.communicate()
+            return {"error": "Automatic Speedtest timed out after 360 seconds"}
+    except OSError as exc:
+        return {"error": f"Could not start automatic Speedtest: {exc}"}
     try:
-        payload = json.loads(completed.stdout.strip())
+        payload = json.loads(stdout.strip())
     except json.JSONDecodeError:
-        detail = completed.stderr.strip() or completed.stdout.strip()
+        detail = stderr.strip() or stdout.strip()
         return {"error": detail or "No response from Speedtest"}
     return payload if isinstance(payload, dict) else {"error": "Invalid Speedtest response"}
 

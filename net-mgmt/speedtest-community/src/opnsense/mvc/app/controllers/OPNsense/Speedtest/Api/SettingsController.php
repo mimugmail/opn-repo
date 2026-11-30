@@ -19,6 +19,12 @@ class SettingsController extends ApiMutableModelControllerBase
 
     protected function setActionHook()
     {
+        $posted = $this->request->getPost(static::$internalModelName);
+        if (is_array($posted) && array_key_exists('shaper', $posted)) {
+            throw new UserException(
+                gettext('Traffic shaper settings require the separate Traffic shaper privilege.')
+            );
+        }
         $model = $this->getModel();
         $config = Config::getInstance()->object()->OPNsense->speedtest ?? null;
         $hadConsent = (string)($config->ooklaConsent ?? '0') === '1';

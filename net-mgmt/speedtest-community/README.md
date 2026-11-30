@@ -65,7 +65,7 @@ not removed.
   stored history. **Export CSV** downloads the complete local history.
   **Clear history** deletes both the current history and any remaining legacy
   CSV.
-- **Traffic shaping** manages opt-in scheduled measurements and automatic WAN
+- **Automation** separates opt-in scheduled measurements from automatic WAN
   pipe updates from recent successful results. Existing shaper rules are
   detected by interface and direction; pipe creation requires a separate
   confirmed action. The update history records why each pipe changed or was
@@ -143,7 +143,7 @@ only to engines that support them.
 
 ### Schedule, shape, and troubleshoot
 
-Use **Traffic shaping > Scheduled measurements** to create one to six evenly
+Use **Automation > Scheduled measurements** to create one to six evenly
 spaced overnight intervals. Each interval runs the configured number of
 automatic tests through the same provider and target selection policy as a
 one-click test. The plugin does not create cron jobs until the operator saves
