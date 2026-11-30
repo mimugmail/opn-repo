@@ -27,6 +27,14 @@
 require_once("guiconfig.inc");
 ?>
 <script>
+    function speedtestLegacyWidgetTimestamp(value) {
+        if (!value) {
+            return '';
+        }
+        const parsed = new Date(value);
+        return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+    }
+
     $(document).ready(function() {
         ajaxGet("/api/speedtest/service/showrecent", {}, function(l,status) {
             const recent = $('#stat_recent').empty();
@@ -36,9 +44,9 @@ require_once("guiconfig.inc");
             }
             if (l.url) {
                 $('<a>').attr('href', l.url).attr('target', '_blank').attr('rel', 'noopener noreferrer')
-                    .text(l.date).appendTo(recent);
+                    .text(speedtestLegacyWidgetTimestamp(l.date)).appendTo(recent);
             } else {
-                recent.text(l.date || '');
+                recent.text(speedtestLegacyWidgetTimestamp(l.date));
             }
             $('<b>').text(" Down: " + (l.download || 0) + " Mbps").appendTo(recent);
             $('<small>').text(

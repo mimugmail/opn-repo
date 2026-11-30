@@ -1070,7 +1070,7 @@
                 <table class="table table-condensed opn-shaper-history">
                     <thead>
                         <tr>
-                            <th>{{ lang._('Time (UTC)') }}</th>
+                            <th>{{ lang._('Time (local)') }}</th>
                             <th>{{ lang._('Download') }}</th>
                             <th>{{ lang._('Upload') }}</th>
                             <th>{{ lang._('Measured best') }}</th>
@@ -1353,6 +1353,15 @@ configctl speedtest serverlist</pre>
         return value === null || value === undefined ? '' : String(value);
     }
 
+    function speedtestLocalTimestamp(value) {
+        const text = speedtestFormat(value);
+        if (!text) {
+            return "";
+        }
+        const parsed = new Date(text);
+        return Number.isNaN(parsed.getTime()) ? text : parsed.toLocaleString();
+    }
+
     function speedtestLoadSettingsForms(callback) {
         ajaxGet("/api/speedtest/settings/get", {}, function(data, status) {
             if (status !== "success" || !data) {
@@ -1455,8 +1464,13 @@ configctl speedtest serverlist</pre>
                 return;
             }
             rows.forEach(function(row) {
+                const rawUtc = String(row["time (UTC)"] || "");
+                let utc = rawUtc.replace(" ", "T");
+                if (utc && !/(Z|[+-]\d\d:\d\d)$/i.test(utc)) {
+                    utc += "Z";
+                }
                 const tr = $('<tr/>').append(
-                    $('<td/>').text(String(row["time (UTC)"] || "").replace(" ", "T"))
+                    $('<td/>').text(speedtestLocalTimestamp(utc)).attr('title', rawUtc + " UTC")
                 );
                 if (row.status === "error") {
                     tr.append(
@@ -1873,7 +1887,7 @@ configctl speedtest serverlist</pre>
                 $('<dd>').append(speedtestReference(value, url))
             );
         };
-        addField("{{ lang._('Date') }}", row[0]);
+        addField("{{ lang._('Date') }}", speedtestLocalTimestamp(row[0]));
         addField("{{ lang._('Network') }}", speedtestProviderName(row[9]), speedtestProviderSite(row[9]));
         addField(
             "{{ lang._('Target') }}",
@@ -1915,7 +1929,7 @@ configctl speedtest serverlist</pre>
         addField("{{ lang._('Warnings') }}", (details.warnings || []).join(" \u2022 "));
         addField("{{ lang._('Shareable result') }}", row[8]);
         $('#speedtest-result-title').text(
-            speedtestProviderName(row[9]) + " \u2014 " + row[0]
+            speedtestProviderName(row[9]) + " \u2014 " + speedtestLocalTimestamp(row[0])
         );
         $('#speedtest-result-fields').empty().append(fields);
         const hasTimeline = speedtestRenderActivityChart(
@@ -1958,7 +1972,9 @@ configctl speedtest serverlist</pre>
                     speedtestShowResultDetail(row);
                 });
             $('<tr>')
-                .append($('<td>').text(speedtestFormat(row[0])))
+                .append($('<td>')
+                    .text(speedtestLocalTimestamp(row[0]))
+                    .attr('title', speedtestFormat(row[0]) + " UTC"))
                 .append($('<td>').text(speedtestProviderName(row[9])))
                 .append($('<td>').text(speedtestResultTarget(row, details)))
                 .append($('<td>').text(

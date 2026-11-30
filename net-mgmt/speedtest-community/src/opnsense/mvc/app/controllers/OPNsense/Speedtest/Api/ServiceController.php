@@ -93,6 +93,11 @@ class ServiceController extends ApiControllerBase
         return (new Backend())->configdRun('speedtest showstat');
     }
 
+    public function statAction()
+    {
+        return $this->showstatAction();
+    }
+
     public function showlogAction()
     {
         return (new Backend())->configdRun('speedtest showlog');

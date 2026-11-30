@@ -60,9 +60,11 @@ not removed.
   loss, route lookup, and target checks. One measurement runs at a time.
 - **Results** charts the last 20 measurements and shows aggregate download,
   upload, and latency statistics. It lists up to 5,000 results and lets you
-  filter by network, server, or other saved details. **Export CSV** downloads
-  the complete local history. **Clear history** deletes both the current
-  history and any remaining legacy CSV.
+  filter by network, server, or other saved details. Times are rendered in the
+  browser's local timezone while UTC values remain available in tooltips and
+  stored history. **Export CSV** downloads the complete local history.
+  **Clear history** deletes both the current history and any remaining legacy
+  CSV.
 - **Traffic shaping** manages opt-in scheduled measurements and automatic WAN
   pipe updates from recent successful results. Existing shaper rules are
   detected by interface and direction; pipe creation requires a separate
@@ -176,7 +178,9 @@ The only external measurement executables are optional provider packages:
 the Speedtest.net/Ookla CLI and OPNsense's `iperf3` package. Neither is
 required to install `os-speedtest-community`. A compatible pre-existing `speedtest` or
 `speedtest-cli` is reused without changing its ownership; the adapter
-selects the official or legacy command/JSON format from `--version` output.
+selects the official or legacy command/JSON format from `--version` output. The
+legacy client is run without its optional result-sharing upload so a share
+service outage does not fail an otherwise completed measurement.
 If an existing client cannot start, Speedtest reports the error and leaves
 that installation untouched.
 Packages installed through Speedtest are marked in the plugin's private data
@@ -362,7 +366,7 @@ start a test, clear history, manage optional clients, or change settings and cat
 | --- | --- |
 | `service/providerlist`, `service/serverlist/all`, `service/about` | Discover enabled providers, eligible targets, and installed components. |
 | `service/run/auto/auto`, `service/progress` | Start an automatic test and check its live phase and samples. Substitute an enabled provider and an eligible target ID or UUID for a one-off test. |
-| `service/showstat`, `service/showrecent`, `service/results/100` | Read aggregate stats, the latest measurement, or the 100 latest results. |
+| `service/showstat` (alias `service/stat`), `service/showrecent`, `service/results/100` | Read aggregate stats, the latest measurement, or the 100 latest results. |
 | `download/csv` | Download the full measurement history. |
 | `settings/get`, `settings/set`, `settings/toggle_provider/<provider>/<0-or-1>` | Read or change Speedtest options and provider state. Writes require authorization and do not bypass provider consent. |
 | `settings/refresh_servers/<provider-or-all>/0` | Refresh stored catalog entries without running a transfer test. |

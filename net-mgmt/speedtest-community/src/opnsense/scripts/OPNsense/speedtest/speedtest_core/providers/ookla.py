@@ -472,7 +472,9 @@ class OoklaAdapter(ProviderAdapter):
             if server.server_id and server.server_id != "auto":
                 arguments += ["-s", server.server_id]
         else:
-            arguments = ["--json", "--share"]
+            # Sharing a legacy speedtest-cli result is optional, and the
+            # discontinued client can fail its upload/share request with 503.
+            arguments = ["--json"]
             if server.server_id and server.server_id != "auto":
                 arguments += ["--server", server.server_id]
 

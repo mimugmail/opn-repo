@@ -152,6 +152,16 @@ test('reduced motion presents the latest reading without scheduling an animation
     assert.equal(view.frames.size, 0);
 });
 
+test('stored UTC timestamps render in browser-local time without breaking invalid input', () => {
+    const view = openView();
+    const result = view.run(`({
+        valid: speedtestLocalTimestamp('2026-11-30T20:00:00+00:00'),
+        invalid: speedtestLocalTimestamp('not a timestamp')
+    })`);
+    assert.notEqual(result.valid, '2026-11-30T20:00:00+00:00');
+    assert.equal(result.invalid, 'not a timestamp');
+});
+
 test('traffic shaper history renders changed and unchanged pipe rates', () => {
     const view = openView();
     const result = view.run(`[

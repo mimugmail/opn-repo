@@ -25,6 +25,14 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+function speedtestWidgetTimestamp(value) {
+    if (!value) {
+        return '';
+    }
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+}
+
 export default class Speedtest extends BaseTableWidget {
     constructor() {
         super();
@@ -54,10 +62,10 @@ export default class Speedtest extends BaseTableWidget {
                 .attr('href', recent_data['url'])
                 .attr('target', '_blank')
                 .attr('rel', 'noopener noreferrer')
-                .text(recent_data['date'])
+                .text(speedtestWidgetTimestamp(recent_data['date']))
                 .appendTo($recent);
         } else {
-            $recent.text(recent_data['date'] || '');
+            $recent.text(speedtestWidgetTimestamp(recent_data['date']));
         }
         if (!recent_data['error']) {
             $recent.append(` <strong>Down: ${recent_data['download'] || 0} Mbps</strong><br/>`)

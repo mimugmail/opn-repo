@@ -1178,7 +1178,6 @@ class ProviderParsingTests(unittest.TestCase):
             "packetLoss": 0.4,
             "download": 100_000_000,
             "upload": 20_000_000,
-            "share": "https://www.speedtest.net/result/12345.png",
             "bytes_sent": 5_000_000,
             "bytes_received": 25_000_000,
         }
@@ -1192,14 +1191,14 @@ class ProviderParsingTests(unittest.TestCase):
                 Settings(ookla_consent=True),
             )
         output = result.as_dict()
-        self.assertEqual(command.call_args.args[0], ["--json", "--share", "--server", "12345"])
+        self.assertEqual(command.call_args.args[0], ["--json", "--server", "12345"])
         self.assertEqual(output["download"], 100.0)
         self.assertEqual(output["upload"], 20.0)
         self.assertEqual(output["latency"], 10.5)
         self.assertEqual(output["clientip"], "192.0.2.10")
         self.assertNotIn("internal_ip", output["client"])
         self.assertEqual(output["serverDetails"]["host"], "speed.example.test:8080")
-        self.assertEqual(output["link"], "https://www.speedtest.net/result/12345")
+        self.assertEqual(output["link"], "")
 
     def test_official_ookla_output_uses_bytes_per_second_and_normalizes_server(self):
         adapter = OoklaAdapter()
