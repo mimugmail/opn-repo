@@ -10,6 +10,13 @@
         --opn-speedtest-green: #5cb85c;
         --opn-speedtest-rule: rgba(110, 110, 110, 0.28);
     }
+    .opn-speedtest details > summary {
+        display: list-item;
+        list-style: disclosure-closed inside;
+    }
+    .opn-speedtest details[open] > summary {
+        list-style-type: disclosure-open;
+    }
     .opn-speedtest-header {
         display: flex;
         align-items: center;
@@ -688,7 +695,7 @@
                                     <path class="opn-gauge-arc" id="{{ meter['kind'] }}-gauge-arc"
                                           pathLength="100" d="M28 104A82 82 0 0 1 192 104"/>
                                     <path class="opn-gauge-ticks"
-                                          d="M40 104h7M61 55l5 5M110 35v7M159 55l-5 5M180 104h-7"/>
+                                          d="M40 104h7M61 51l5 5M110 35v7M159 51l-5 5M180 104h-7"/>
                                     <circle class="opn-gauge-marker" id="{{ meter['kind'] }}-gauge-marker"
                                             cx="28" cy="104" r="6"/>
                                     <text x="110" y="82" text-anchor="middle" class="opn-gauge-value"
@@ -2333,7 +2340,7 @@ configctl speedtest serverlist</pre>
         speedtestResetGauges("{{ lang._('Waiting') }}");
         speedtestRenderProgress({active: true, phase: 'preparing', percent: 0});
         const startedAt = performance.now();
-        speedtestProgressTimer = setInterval(speedtestPollProgress, 300);
+        speedtestProgressTimer = setInterval(speedtestPollProgress, 500);
         ajaxCall(
             "/api/speedtest/service/run/" + encodeURIComponent(provider) + "/" + encodeURIComponent(target),
             {},
