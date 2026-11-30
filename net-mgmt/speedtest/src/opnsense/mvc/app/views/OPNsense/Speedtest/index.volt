@@ -1165,7 +1165,7 @@ configctl speedtest serverlist</pre>
                     </a>
                 </p>
                 <div id="speedtest-about-loading" class="text-muted">
-                    {{ lang._('Loading installed package and runtime information...') }}
+                    {{ lang._('Loading package and client information...') }}
                 </div>
                 <div id="speedtest-about-content" style="display:none">
                     <div class="opn-about-summary">
@@ -1182,10 +1182,10 @@ configctl speedtest serverlist</pre>
                             <span class="text-muted">{{ lang._('Build hash') }}</span>
                         </div>
                     </div>
-                    <table class="table table-condensed opn-about-dependencies">
+                    <table class="table table-condensed opn-about-dependencies" id="speedtest-about-clients">
                         <thead>
                             <tr>
-                                <th>{{ lang._('Runtime component') }}</th>
+                                <th>{{ lang._('External client') }}</th>
                                 <th>{{ lang._('Version') }}</th>
                                 <th>{{ lang._('Use') }}</th>
                                 <th>{{ lang._('Status') }}</th>
@@ -1758,8 +1758,12 @@ configctl speedtest serverlist</pre>
             $('#speedtest-about-hash').text(
                 packageInfo.product_hash || "{{ lang._('not packaged') }}"
             );
+            const clients = Array.isArray(data.dependencies)
+                ? data.dependencies.filter(component => component.dependency?.package)
+                : [];
+            $('#speedtest-about-clients').toggle(clients.length > 0);
             const body = $('#speedtest-about-dependencies').empty();
-            (data.dependencies || []).forEach(function(dependency) {
+            clients.forEach(function(dependency) {
                 const available = dependency.status === "available";
                 const name = dependency.website
                     ? $('<a>')
