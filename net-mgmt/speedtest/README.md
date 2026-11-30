@@ -1,8 +1,47 @@
 # Speedtest for OPNsense
 
-Speedtest measures WAN download, upload, latency, jitter, and target quality
-through interchangeable public and custom measurement networks. The package
-follows the native OPNsense `os-<service>` convention and is named `os-speedtest`.
+Speedtest measures WAN throughput, latency, and jitter using public and custom
+targets. This source builds `os-speedtest`, a replacement for
+`os-speedtest-community` in [mimugmail/opn-repo](https://github.com/mimugmail/opn-repo).
+The plugin is distinct from the optional `speedtest` command-line client.
+
+## Installation
+
+When `os-speedtest` is available for your OPNsense release in the enabled
+community repository, install it from **System > Firmware > Plugins**, or run
+`pkg install -r mimugmail os-speedtest`. To try the source before it is
+published, use the [local package build](#package-build) below.
+
+Open **Reporting > Speedtest > Measurement** to run a test. Cloudflare and
+LibreSpeed work without installing another client. Speedtest.net is the
+configured default on new installations but does not run until explicitly
+acknowledged, enabled, and usable. Review each provider's terms and data
+handling under **Advanced** before enabling it.
+
+### Replace `os-speedtest-community`
+
+The package rename is a one-time manual switch, not an automatic package
+upgrade. The old and new packages share files and should not be installed
+together.
+
+1. Confirm the new package is available in the repository or have the built
+   package ready locally. Back up the OPNsense configuration. If present,
+   save a separate copy of the old history at
+   `/usr/local/opnsense/scripts/OPNsense/speedtest/speedtest.csv` and any
+   existing `/var/db/speedtest/speedtest.csv`.
+2. Remove only the legacy plugin with `pkg delete os-speedtest-community`,
+   then install `os-speedtest` as described above. Do not remove the
+   standalone `speedtest` or `speedtest-cli` client just to switch plugins.
+3. Check `pkg info -e os-speedtest`, `configctl speedtest providers`, and
+   `configctl speedtest showrecent`. If there is no new history file, the
+   first history read imports the old CSV. Existing new history is not
+   overwritten. The model retains the Speedtest configuration and turns off
+   legacy provider flags that lack required consent.
+
+The `speedtest` configd namespace and `/ui/speedtest` location are unchanged.
+Numeric legacy tests such as `configctl speedtest run 0` still select Ookla
+and now require acknowledgement. For scheduled tests that use the configured
+automatic network policy, use `configctl speedtest run-provider auto auto`.
 
 Target lists are refreshed automatically when the page first opens, when an
 enabled network has no saved targets, or when the configured refresh interval
@@ -46,6 +85,8 @@ the Speedtest.net/Ookla CLI and OPNsense's `iperf3` package. Neither is
 required to install `os-speedtest`. A compatible pre-existing `speedtest` or
 `speedtest-cli` is reused without changing its ownership; the adapter
 selects the official or legacy command/JSON format from `--version` output.
+If an existing client cannot start, Speedtest reports the error and leaves
+that installation untouched.
 Packages installed through Speedtest are marked in the plugin's private data
 directory. Enabling a provider with a missing native client installs its
 declared provider dependency automatically; disabling it removes that package
@@ -53,11 +94,7 @@ only when Speedtest installed it and no enabled provider uses it. The manual
 install/remove controls remain available for retry and recovery. Disable the
 provider before uninstalling the plugin if its package is no longer wanted.
 
-Runtime history is stored under `/var/db/speedtest`. Installing `os-speedtest`
-from the former `os-speedtest-community` package migrates that history while
-the existing OPNsense `speedtest` configuration section is retained. The model
-turns off any legacy Ookla or NDT7 enable flag without recorded consent; it
-does not grant consent or remove targets.
+Runtime history is stored under `/var/db/speedtest`.
 Start, completion, and failure events use the OPNsense `speedtest` syslog
 facility and are available through **Reporting > Speedtest > Log File**.
 Following OPNsense package behavior, operator configuration, history, and
@@ -89,8 +126,9 @@ plugin deliberately surfaces trust and data-flow differences:
   the plugin does not enable telemetry or result sharing.
 - Cloudflare's service page documents IP truncation and anonymized measurement
   sharing. Its `/__down`/`/__up` endpoints are not a versioned CLI contract.
-- M-Lab publishes NDT results and client/router IP data under CC0; automated
-  tests are consent-gated and limited to the recommended frequency.
+- M-Lab publishes NDT results and client/router IP data under CC0. The plugin
+  requires consent; schedule no more than four automated tests per day, as
+  recommended by M-Lab.
 - iperf3 is an operator-managed peer-to-peer test with no public service and no
   automatic publication by the adapter.
 
@@ -140,8 +178,8 @@ integration rate is no more than four NDT7 runs per day.
 **iperf3 has no official public-server catalog.** Its servers are intentionally
 custom targets. TCP mode estimates bidirectional capacity; UDP mode reports
 loss/jitter at the explicitly configured offered rate and is not presented as
-link capacity. The optional OPNsense `iperf3` package supplies the client and
-is installed only after the operator enables it and requests installation.
+link capacity. The native `iperf3` package supplies the client. Speedtest uses
+an existing installation or installs the package when the provider is enabled.
 
 OpenSpeedTest is deliberately not enabled as a public network because it has no
 official CLI/result contract or public discovery API. Its self-hosted HTTP
@@ -242,13 +280,18 @@ command.
 
 ## Package build
 
-The repository uses the OPNsense BSD make plugin framework:
+Build from the checkout root on OPNsense or a FreeBSD build host that matches
+the target OPNsense ABI and architecture. The build uses the OPNsense BSD
+make plugin framework:
 
 ```sh
 bmake -C net-mgmt/speedtest package
-pkg delete -fy os-speedtest os-speedtest-community
-pkg add work/pkg/os-speedtest-*.pkg
 ```
+
+The package is written to `net-mgmt/speedtest/work/pkg/`. Install the exact
+`os-speedtest-<version>.pkg` you built with `pkg add`. If the legacy plugin is
+installed, follow the replacement steps above first. For an existing
+`os-speedtest` installation, upgrade in place; do not delete it first.
 
 Run the focused Python and JavaScript tests with:
 

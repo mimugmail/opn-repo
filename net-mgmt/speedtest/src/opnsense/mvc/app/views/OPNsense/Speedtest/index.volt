@@ -1159,7 +1159,7 @@ configctl speedtest serverlist</pre>
             <h2>{{ lang._('About Speedtest') }}</h2>
             <div class="content-box" style="padding:1rem">
                 <p>
-                    <a class="btn btn-default btn-sm" href="https://github.com/blackoutsecure/opn-repo"
+                    <a class="btn btn-default btn-sm" href="https://github.com/mimugmail/opn-repo"
                        target="_blank" rel="noopener noreferrer">
                         {{ lang._('View repository on GitHub') }}
                     </a>

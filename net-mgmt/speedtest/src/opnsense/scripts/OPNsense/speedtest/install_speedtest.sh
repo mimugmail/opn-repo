@@ -43,22 +43,23 @@ remove_managed_package() {
   rmdir "${MANAGED_PACKAGE_DIR}" 2>/dev/null || true
 }
 
-remove_legacy_python_client() {
-  pkg info -x '^py3[0-9]+-speedtest-cli-' 2>/dev/null |
-    while IFS= read -r package; do
-      [ -z "${package}" ] || pkg delete -y "${package}" >/dev/null
-    done
-}
-
 install_native_client() {
   existing_client=$(
     command -v speedtest 2>/dev/null ||
       command -v speedtest-cli 2>/dev/null ||
       true
   )
-  if [ -n "${existing_client}" ] && "${existing_client}" --version >/dev/null 2>&1; then
+  if [ -n "${existing_client}" ]; then
+    if ! "${existing_client}" --version >/dev/null 2>&1; then
+      echo "The existing Speedtest.net client could not start and was left untouched. Repair that installation before retrying." >&2
+      return 1
+    fi
     echo "A compatible Speedtest.net client is already installed; preserving it."
     return 0
+  fi
+  if pkg info -e speedtest >/dev/null 2>&1; then
+    echo "The speedtest package is already installed but no client was found. Repair that installation before retrying." >&2
+    return 1
   fi
   OOKLA_URL=$(
     curl -fsSL "https://www.speedtest.net/apps/cli" |
@@ -72,12 +73,11 @@ install_native_client() {
       exit 1
       ;;
   esac
-  remove_legacy_python_client
   if ! pkg info -e libidn2 >/dev/null 2>&1; then
     pkg install -y libidn2
     mark_managed_package libidn2
   fi
-  pkg add -f "${OOKLA_URL}"
+  pkg add "${OOKLA_URL}"
   mark_managed_package speedtest
   echo "Installed the official Speedtest CLI as an optional package."
 }

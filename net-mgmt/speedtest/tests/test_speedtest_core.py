@@ -46,11 +46,6 @@ class InterfaceRenderingTests(unittest.TestCase):
             binary.mkdir()
             pkg_log = root / "pkg.log"
             curl_log = root / "curl.log"
-            (binary / "speedtest-cli").write_text(
-                "#!/bin/sh\n"
-                "echo 'speedtest-cli 2.1.3'\n",
-                encoding="utf-8",
-            )
             (binary / "pkg").write_text(
                 "#!/bin/sh\n"
                 "printf '%s\\n' \"$*\" >> \"$PKG_LOG\"\n"
@@ -63,28 +58,34 @@ class InterfaceRenderingTests(unittest.TestCase):
                 "exit 1\n",
                 encoding="utf-8",
             )
-            for name in ("speedtest-cli", "pkg", "curl"):
+            for name in ("pkg", "curl"):
                 (binary / name).chmod(0o755)
-            completed = subprocess.run(
-                [
-                    "/bin/sh",
-                    str(SCRIPT_ROOT / "install_speedtest.sh"),
-                    "ookla",
-                ],
-                env=dict(
-                    os.environ,
-                    PATH=f"{binary}:{os.environ['PATH']}",
-                    PKG_LOG=str(pkg_log),
-                    CURL_LOG=str(curl_log),
-                ),
-                check=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
-            self.assertIn("compatible Speedtest.net client", completed.stdout)
-            self.assertFalse(pkg_log.exists())
-            self.assertFalse(curl_log.exists())
+            for exit_status in (0, 1):
+                with self.subTest(exit_status=exit_status):
+                    client = binary / "speedtest-cli"
+                    client.write_text(
+                        f"#!/bin/sh\nprintf '%s\\n' 'speedtest-cli 2.1.3'\nexit {exit_status}\n",
+                        encoding="utf-8",
+                    )
+                    client.chmod(0o755)
+                    completed = subprocess.run(
+                        ["/bin/sh", str(SCRIPT_ROOT / "install_speedtest.sh"), "ookla"],
+                        env=dict(
+                            os.environ,
+                            PATH=str(binary),
+                            PKG_LOG=str(pkg_log),
+                            CURL_LOG=str(curl_log),
+                        ),
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(completed.returncode, exit_status)
+                    if exit_status:
+                        self.assertIn("left untouched", completed.stderr)
+                    else:
+                        self.assertIn("compatible Speedtest.net client", completed.stdout)
+                    self.assertFalse(pkg_log.exists())
+                    self.assertFalse(curl_log.exists())
 
     def test_optional_package_removal_only_touches_managed_packages(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -182,7 +183,6 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertNotIn("[install-rust]", actions)
         self.assertIn("[install-provider]", actions)
         self.assertIn("pkg install -y iperf3", installer)
-        self.assertIn("pkg add -f", installer)
         self.assertIn("remove-iperf3", installer)
         self.assertIn("remove-ookla", installer)
         deinstall = (PLUGIN_ROOT / "+POST_DEINSTALL.post").read_text(encoding="utf-8")

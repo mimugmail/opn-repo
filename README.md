@@ -7,6 +7,9 @@ Here you'll find source of a couple of plugins but it's mainly just for tracking
 You'll find everything else here:
 https://www.routerperformance.net/opnsense-repo/
 
+The [Speedtest plugin](net-mgmt/speedtest/README.md) builds as `os-speedtest`.
+The guide covers installation and switching from `os-speedtest-community`.
+
 Install this repo:
 
 ```
