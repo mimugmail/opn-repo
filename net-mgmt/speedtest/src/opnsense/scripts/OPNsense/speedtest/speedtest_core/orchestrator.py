@@ -21,22 +21,30 @@ from .network import measurement_route
 from .providers import provider_adapters
 
 
+ADAPTIVE_WEIGHTS = {"latency": 0.60, "jitter": 0.15, "history": 0.25}
+MAX_TRANSFER_RETRIES = 3
+
+
 class SpeedtestOrchestrator:
     def __init__(self, settings: Settings, adapters=None, progress=None):
         self.settings = settings
         self.adapters = adapters or provider_adapters()
         self.progress = progress
 
+    def _provider_priority(self, provider: str) -> int:
+        order = (self.settings.default_provider, "cloudflare", "librespeed")
+        return order.index(provider) if provider in order else len(order)
+
     def provider_ids(self, requested: str = "all") -> List[str]:
         requested = requested.lower()
         if requested == "all":
             return list(self.adapters)
         if requested == "auto":
-            providers = list(self.adapters)
-            if self.settings.default_provider in providers:
-                providers.remove(self.settings.default_provider)
-                providers.insert(0, self.settings.default_provider)
-            return providers
+            return (
+                sorted(self.adapters, key=self._provider_priority)
+                if self.settings.selection_mode == "preferred"
+                else list(self.adapters)
+            )
         if requested not in self.adapters:
             raise ServerNotFoundError(f"Unknown provider: {requested}")
         return [requested]
@@ -564,9 +572,6 @@ class SpeedtestOrchestrator:
             observed_history,
             default=0.0,
         )
-        candidates_by_provider = {
-            probe.server.provider for probe in successful
-        }
         for probe in successful:
             history = history_for_probe[id(probe)]
             history_runs = history["runs"] if history else 0
@@ -579,35 +584,17 @@ class SpeedtestOrchestrator:
                 else 0.5
             )
             confidence = min(1.0, history_runs / 5.0)
-            preference_risk = (
-                0.0
-                if probe.server.provider == self.settings.default_provider
-                else (
-                    1.0
-                    if len(candidates_by_provider) > 1
-                    and self.settings.selection_mode == "adaptive"
-                    else 0.0
-                )
-            )
-            if self.settings.selection_mode == "latency":
+            if self.settings.selection_mode != "adaptive":
                 selection_score = probe.latency + probe.jitter * 0.25
                 weights = {"latency": 1.0, "jitter": 0.25}
             else:
+                weights = ADAPTIVE_WEIGHTS
                 selection_score = (
-                    latency_risk * 0.55
-                    + jitter_risk * 0.15
-                    + (
-                        throughput_risk * confidence
-                        + 0.5 * (1.0 - confidence)
-                    ) * 0.20
-                    + preference_risk * 0.10
+                    latency_risk * weights["latency"]
+                    + jitter_risk * weights["jitter"]
+                    + (throughput_risk * confidence + 0.5 * (1.0 - confidence))
+                    * weights["history"]
                 )
-                weights = {
-                    "latency": 0.55,
-                    "jitter": 0.15,
-                    "history": 0.20,
-                    "providerPreference": 0.10,
-                }
             probe.selection_score = selection_score
             probe.selection_factors = {
                 "mode": self.settings.selection_mode,
@@ -618,8 +605,6 @@ class SpeedtestOrchestrator:
                 "historyRuns": history_runs,
                 "historyThroughputMbps": round(history_throughput, 2),
                 "historyConfidence": round(confidence, 4),
-                "defaultProvider": self.settings.default_provider,
-                "preferred": probe.server.provider == self.settings.default_provider,
                 "weights": weights,
                 "warning": history_warning,
             }
@@ -627,28 +612,31 @@ class SpeedtestOrchestrator:
             probes,
             key=lambda probe: (
                 not probe.succeeded,
+                self._provider_priority(probe.server.provider)
+                if self.settings.selection_mode == "preferred"
+                else 0,
                 probe.selection_score
                 if probe.selection_score is not None
                 else float("inf"),
                 probe.score,
-                probe.server.provider != self.settings.default_provider,
+                probe.server.key,
             ),
         )
 
     def _selection_payload(
         self, chosen: ProbeResult, probes: List[ProbeResult], method: str
     ) -> Dict:
-        ordered = sorted(
-            probes,
-            key=lambda result: (
-                not result.succeeded,
-                result.selection_score
-                if result.selection_score is not None
-                else result.score,
-            ),
-        )
+        rows = []
+        traces_left = 1 + MAX_TRANSFER_RETRIES
+        for probe in probes:
+            row = probe.as_dict()
+            if self.settings.selection_mode == "adaptive" and probe.succeeded and traces_left:
+                row["latencySamples"] = [round(sample, 2) for sample in probe.samples]
+                traces_left -= 1
+            rows.append(row)
         return {
             "method": method,
+            "mode": self.settings.selection_mode,
             "provider": chosen.server.provider,
             "serverId": chosen.server.server_id,
             "serverUuid": chosen.server.uuid,
@@ -662,7 +650,7 @@ class SpeedtestOrchestrator:
             "selectionFactors": chosen.selection_factors,
             "route": chosen.route,
             "defaultProvider": self.settings.default_provider,
-            "probes": [probe.as_dict() for probe in ordered],
+            "probes": rows,
         }
 
     @staticmethod
@@ -703,9 +691,25 @@ class SpeedtestOrchestrator:
         candidates = self.candidates(requested)
         probes = self.probe_candidates(candidates)
         ranked = self._rank_probes(probes)
-        successful = [probe for probe in ranked if probe.succeeded]
-        if successful:
-            chosen = successful[0]
+        chosen = next((probe for probe in ranked if probe.succeeded), None)
+        if (
+            self.settings.selection_mode == "preferred"
+            and self.settings.default_provider == "ookla"
+            and (chosen is None or chosen.server.provider != "ookla")
+        ):
+            # Some Ookla catalogs supply only IDs. Use an eligible ID rather
+            # than letting the native client choose a target outside the catalog.
+            legacy = next(
+                (
+                    server for provider_id, server in candidates
+                    if provider_id == "ookla" and server.server_id.isdigit()
+                    and not server.host and not server.base_url
+                ),
+                None,
+            )
+            if legacy is not None:
+                chosen = ProbeResult(server=legacy)
+        if chosen is not None:
             chosen.route = measurement_route(chosen.server)
             if self.progress is not None:
                 self.progress.update(
@@ -714,14 +718,14 @@ class SpeedtestOrchestrator:
                     42,
                     provider=chosen.server.provider,
                     target=chosen.server.selection_name,
-                    latency=round(chosen.latency, 2),
+                    latency=round(chosen.latency, 2) if chosen.succeeded else None,
                     route=chosen.route,
                 )
-            method = (
-                "adaptive-provider-ranking"
-                if self.settings.selection_mode == "adaptive"
-                else "lowest-live-latency"
-            )
+            method = {
+                "preferred": "default-network-first",
+                "adaptive": "adaptive-provider-ranking",
+                "latency": "lowest-live-latency",
+            }[self.settings.selection_mode]
             return chosen.server, self._selection_payload(chosen, ranked, method), ranked
 
         # Legacy speedtest-cli cannot expose endpoint hosts for a preflight. It remains
@@ -748,7 +752,7 @@ class SpeedtestOrchestrator:
                 source=legacy_candidate.source,
             )
         )
-        selection = self._selection_payload(fallback, probes, "provider-fallback")
+        selection = self._selection_payload(fallback, ranked, "provider-fallback")
         return fallback.server, selection, ranked
 
     def _explicit_server(self, provider_id: str, server_key: str) -> Server:
@@ -825,19 +829,17 @@ class SpeedtestOrchestrator:
             server, selection, probes = self.select_best(provider_id)
             ranked = [probe for probe in probes if probe.succeeded]
             retries = [probe.server for probe in ranked if probe.server.key != server.key]
-            preferred_retry = next(
-                (
-                    candidate
-                    for candidate in retries
-                    if candidate.provider == self.settings.default_provider
-                ),
-                None,
-            )
-            if preferred_retry is not None:
-                retries = [preferred_retry] + [
-                    candidate for candidate in retries if candidate.key != preferred_retry.key
-                ]
-            retries = retries[:3]
+            if self.settings.selection_mode == "preferred":
+                seen = {server.provider}
+                alternatives, same_provider = [], []
+                for candidate in retries:
+                    if candidate.provider in seen:
+                        same_provider.append(candidate)
+                    else:
+                        alternatives.append(candidate)
+                        seen.add(candidate.provider)
+                retries = alternatives + same_provider
+            retries = retries[:MAX_TRANSFER_RETRIES]
         else:
             server = self._explicit_server(provider_id, server_key)
             selection = {
@@ -894,13 +896,15 @@ class SpeedtestOrchestrator:
                     if route:
                         selection["route"] = route
                 if candidate_index:
+                    selection["initialTarget"] = {
+                        "provider": selection["provider"],
+                        "server": selection["server"],
+                    }
                     selection["method"] = "latency-fallback"
                     selection["provider"] = candidate.provider
                     selection["serverId"] = candidate.server_id
                     selection["serverUuid"] = candidate.uuid
                     selection["server"] = candidate.selection_name
-                    selection["latency"] = None
-                    selection["jitter"] = None
                     retry_probe = next(
                         (
                             probe
@@ -909,6 +913,9 @@ class SpeedtestOrchestrator:
                         ),
                         None,
                     )
+                    selection["latency"] = round(retry_probe.latency, 2) if retry_probe else None
+                    selection["jitter"] = round(retry_probe.jitter, 2) if retry_probe else None
+                    selection["score"] = round(retry_probe.score, 2) if retry_probe else None
                     selection["selectionScore"] = (
                         retry_probe.selection_score if retry_probe else None
                     )

@@ -434,14 +434,67 @@
         margin: 0;
         overflow-wrap: anywhere;
     }
-    #speedtest-selection-probes {
-        max-height: 11rem;
-        overflow: auto;
+    .opn-selection-evidence {
+        margin-top: 1rem;
+        padding: 1rem 0;
+        border-top: 1px solid var(--opn-speedtest-rule);
     }
-    .opn-selection-details summary {
+    .opn-selection-evidence h4 {
+        margin: 0 0 0.6rem;
+    }
+    .opn-selection-evidence p {
+        max-width: 70ch;
+    }
+    .opn-selection-evidence summary {
         cursor: pointer;
-        color: inherit;
-        opacity: 0.72;
+        font-weight: 600;
+    }
+    .opn-probe-plot {
+        margin: 1rem 0;
+    }
+    .opn-probe-plot svg {
+        display: block;
+        width: 100%;
+        max-width: 36rem;
+    }
+    .opn-probe-plot text {
+        fill: currentColor;
+        font-size: 13px;
+    }
+    .opn-probe-plot figcaption {
+        font-weight: 600;
+    }
+    .opn-probe-line {
+        fill: none;
+        stroke: var(--opn-speedtest-orange);
+        stroke-width: 2.5;
+    }
+    .opn-probe-line.is-comparison {
+        stroke: currentColor;
+        stroke-dasharray: 4 3;
+    }
+    .opn-probe-legend {
+        margin: 0.4rem 0 0;
+        padding: 0;
+        list-style: none;
+    }
+    .opn-probe-legend li {
+        overflow-wrap: anywhere;
+    }
+    .opn-probe-legend li::before {
+        display: inline-block;
+        width: 1.4rem;
+        margin-right: 0.5rem;
+        border-top: 2px solid var(--opn-speedtest-orange);
+        vertical-align: middle;
+        content: "";
+    }
+    .opn-probe-legend li + li::before {
+        border-top: 2px dashed currentColor;
+    }
+    .opn-probe-table {
+        margin: 0.55rem 0 0;
+        font-variant-numeric: tabular-nums;
     }
     .opn-result-client-meta {
         display: block;
@@ -754,13 +807,7 @@
                         <dt>{{ lang._('Packet loss') }}</dt>
                         <dd id="result_packet_loss"></dd>
                         <dt>{{ lang._('Selection') }}</dt>
-                        <dd>
-                            <div id="result_selection"></div>
-                            <details class="opn-selection-details" id="speedtest-selection-details">
-                                <summary id="speedtest-selection-summary">{{ lang._('Target checks') }}</summary>
-                                <div id="speedtest-selection-probes" class="text-muted"></div>
-                            </details>
-                        </dd>
+                        <dd id="result_selection"></dd>
                         <dt id="result_warnings_row" style="display:none">{{ lang._('Warnings') }}</dt>
                         <dd id="result_warnings" class="text-warning" style="display:none"></dd>
                         <dt>{{ lang._('Measurement route') }}</dt>
@@ -773,6 +820,7 @@
                         <dt>{{ lang._('Shareable result') }}</dt>
                         <dd id="result"></dd>
                     </dl>
+                    <section class="opn-selection-evidence" id="speedtest-run-evidence" style="display:none"></section>
                 </details>
             </section>
         </div>
@@ -870,6 +918,7 @@
             </div>
             <div id="speedtest-result-inspector" class="opn-result-inspector" style="display:none">
                 <h3 id="speedtest-result-title">{{ lang._('Measurement details') }}</h3>
+                <h4>{{ lang._('Measured result') }}</h4>
                 <div class="opn-result-inspector-grid">
                     <dl id="speedtest-result-fields" class="opn-result-field"></dl>
                     <div class="opn-result-timeline">
@@ -884,6 +933,7 @@
                         </svg>
                     </div>
                 </div>
+                <section class="opn-selection-evidence" id="speedtest-history-evidence" style="display:none"></section>
             </div>
         </div>
 
@@ -942,7 +992,7 @@
             <h2>{{ lang._('Automatic behavior') }}</h2>
             <div class="content-box opn-settings-surface">
                 <p class="help-block">
-                    {{ lang._('Adaptive selection uses live probes and recent local results, favoring the preferred network in close calls and when retrying. Each test uses the firewall routing table and records the resolved route when available.') }}
+                    {{ lang._('Default network first uses the configured network when usable. Adaptive compares live target checks and recent results. Each test records the firewall route when available.') }}
                 </p>
                 {{ partial("layout_partials/base_form", ['fields':generalForm, 'id':'frm_speedtest_settings']) }}
                 <div class="col-md-12 __mt">
@@ -1565,7 +1615,8 @@ configctl speedtest serverlist</pre>
                 ].filter(function(value) { return value; }).join(" \u2022 ")
             );
         }
-        addField("{{ lang._('Result') }}", row[5] + " Mbps / " + row[6] + " Mbps");
+        addField("{{ lang._('Download') }}", row[5] + " Mbps");
+        addField("{{ lang._('Upload') }}", row[6] + " Mbps");
         addField(
             "{{ lang._('Latency / jitter') }}",
             row[7] + " ms / " + (
@@ -1578,18 +1629,7 @@ configctl speedtest serverlist</pre>
                 ? "{{ lang._('Not reported by this provider') }}"
                 : row[14] + "% " + (row[15] ? "(" + row[15] + ")" : "")
         );
-        addField(
-            "{{ lang._('Selection') }}",
-            selection.method === "manual"
-                ? "{{ lang._('Selected manually') }}"
-                : "{{ lang._('Checked') }} " + ((selection.probes || []).length) + " {{ lang._('targets') }}"
-        );
-        addField(
-            "{{ lang._('Selection factors') }}",
-            selection.selectionFactors
-                ? JSON.stringify(selection.selectionFactors)
-                : ""
-        );
+        addField("{{ lang._('Selection') }}", selection.method ? speedtestSelectionLabel(selection) : "");
         addField(
             "{{ lang._('Network details') }}",
             Object.keys(network).length ? JSON.stringify(network) : ""
@@ -1614,6 +1654,7 @@ configctl speedtest serverlist</pre>
                 ? "{{ lang._('Captured transfer activity for this measurement') }}"
                 : "{{ lang._('This source reported final totals only; no intermediate samples were available.') }}"
         );
+        speedtestRenderSelectionEvidence('#speedtest-history-evidence', selection);
         $('#speedtest-result-inspector').show();
     }
 
@@ -1909,7 +1950,9 @@ configctl speedtest serverlist</pre>
                 .append($('<strong>').text(provider.label))
                 .append($('<small>').text([
                     profile.operator ? "\u00a9 " + profile.operator : "",
-                    provider.preferred ? "{{ lang._('Automatic preference') }}" : "",
+                    data.selectionMode === 'preferred' && provider.preferred
+                        ? "{{ lang._('Default network') }}"
+                        : "",
                     dependency.package
                         ? (dependency.available
                             ? "{{ lang._('Client available') }}"
@@ -2074,15 +2117,12 @@ configctl speedtest serverlist</pre>
                 .appendTo(select);
         });
         speedtestRenderProviderOverview(data);
-        const preferred = speedtestProviders.find(function(provider) {
-            return provider.id === data.defaultProvider && provider.enabled && provider.available;
-        });
         $('#speedtest-provider option[value="auto"]').text(
-            data.selectionMode === 'latency'
-                ? "{{ lang._('Automatic - lowest live latency') }}"
-                : preferred
-                    ? "{{ lang._('Adaptive') }}" + " - " + preferred.label + " {{ lang._('preferred') }}"
-                    : "{{ lang._('Adaptive') }}"
+            {
+                preferred: "{{ lang._('Default network first') }}",
+                adaptive: "{{ lang._('Adaptive') }}",
+                latency: "{{ lang._('Lowest live latency') }}"
+            }[data.selectionMode] || "{{ lang._('Automatic') }}"
         );
         const preserve = speedtestProviders.some(function(provider) {
             return provider.id === previous && provider.enabled && provider.available;
@@ -2197,12 +2237,20 @@ configctl speedtest serverlist</pre>
         );
     }
 
+    function speedtestIsAdaptive(selection) {
+        return selection.method === 'adaptive-provider-ranking' ||
+            (selection.mode || selection.selectionFactors?.mode) === 'adaptive';
+    }
+
     function speedtestSelectionLabel(selection) {
         if (selection.method === 'manual') {
             return "{{ lang._('Target selected manually') }}";
         }
-        if (selection.method === 'adaptive-provider-ranking') {
-            return "{{ lang._('Adaptive selection using live checks and recent results') }}";
+        if (speedtestIsAdaptive(selection)) {
+            return "{{ lang._('Adaptive') }}";
+        }
+        if (selection.mode === 'preferred') {
+            return "{{ lang._('Default network first') }}";
         }
         if (selection.method === 'lowest-live-latency') {
             return "{{ lang._('Lowest live target latency and jitter') }}";
@@ -2211,6 +2259,181 @@ configctl speedtest serverlist</pre>
             return "{{ lang._('First selected target failed; retried the next healthy target') }}";
         }
         return "{{ lang._('The most responsive target was selected automatically') }}";
+    }
+
+    function speedtestEvidenceTarget(target) {
+        const provider = target.providerLabel || speedtestProviderName(target.provider);
+        return [provider, target.server || target.serverId].filter(Boolean).join(" \u2014 ");
+    }
+
+    function speedtestSelectedProbe(probe, selection) {
+        if (probe.provider !== selection.provider) {
+            return false;
+        }
+        if (probe.serverUuid && selection.serverUuid) {
+            return probe.serverUuid === selection.serverUuid;
+        }
+        if (probe.serverId && selection.serverId) {
+            return String(probe.serverId) === String(selection.serverId);
+        }
+        return Boolean(probe.server && probe.server === selection.server);
+    }
+
+    function speedtestEvidenceNumber(value, decimals, unit = "") {
+        return speedtestHasReading(value) ? Number(value).toFixed(decimals) + unit : "\u2014";
+    }
+
+    function speedtestProbePlot(selected, alternatives) {
+        const hasTrace = probe => Array.isArray(probe?.latencySamples) &&
+            probe.latencySamples.length > 0 && probe.latencySamples.every(speedtestHasReading);
+        if (!hasTrace(selected)) {
+            return null;
+        }
+        const comparison = alternatives.find(hasTrace);
+        const series = [selected, comparison].filter(Boolean);
+        const maximum = speedtestNiceMaximum(Math.max(...series.flatMap(probe => probe.latencySamples)), 1);
+        const count = Math.max(...series.map(probe => probe.latencySamples.length));
+        const left = 44, right = 382, top = 14, bottom = 78;
+        const x = index => count === 1 ? (left + right) / 2 : left + (right - left) * index / (count - 1);
+        const y = value => bottom - (bottom - top) * value / maximum;
+        const node = function(tag, attrs, value) {
+            const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+            Object.entries(attrs).forEach(([name, attribute]) => element.setAttribute(name, attribute));
+            if (value !== undefined) {
+                element.textContent = value;
+            }
+            return element;
+        };
+        const svg = node('svg', {viewBox: '0 0 400 103', 'aria-hidden': 'true', focusable: 'false'});
+        [maximum, maximum / 2, 0].forEach(value => {
+            svg.append(
+                node('line', {class: 'opn-live-chart-grid', x1: left, x2: right, y1: y(value), y2: y(value)}),
+                node('text', {x: left - 6, y: y(value) + 4, 'text-anchor': 'end'}, value.toLocaleString())
+            );
+        });
+        svg.append(node('text', {x: x(0), y: 97, 'text-anchor': 'middle'}, '1'));
+        if (count > 1) {
+            svg.append(node('text', {x: x(count - 1), y: 97, 'text-anchor': 'middle'}, count));
+        }
+        const legend = $('<ul>').addClass('opn-probe-legend');
+        series.forEach((probe, index) => {
+            const samples = probe.latencySamples;
+            const css = 'opn-probe-line' + (index ? ' is-comparison' : '');
+            svg.append(samples.length === 1
+                ? node('circle', {class: css, cx: x(0), cy: y(samples[0]), r: 2})
+                : node('polyline', {
+                    class: css,
+                    points: samples.map((value, i) => x(i) + ',' + y(value)).join(' ')
+                }));
+            legend.append($('<li>').text(speedtestEvidenceTarget(probe) + ': ' +
+                samples.map(value => Number(value).toFixed(2)).join(', ') + ' ms'));
+        });
+        return $('<figure>').addClass('opn-probe-plot').append(
+            $('<figcaption>').text("{{ lang._('Latency by probe number (ms)') }}"), svg, legend
+        );
+    }
+
+    function speedtestRenderSelectionEvidence(selector, selection) {
+        const section = $(selector).empty().hide();
+        const probes = Array.isArray(selection.probes) ? selection.probes : [];
+        if (!probes.length) {
+            return;
+        }
+        const adaptive = speedtestIsAdaptive(selection);
+        const selected = probes.find(probe => speedtestSelectedProbe(probe, selection));
+        const ranked = probes.filter(probe => !probe.error && speedtestHasReading(probe.selectionScore));
+        const alternatives = ranked.filter(probe => probe !== selected);
+        section.append($('<h4>').text(adaptive
+            ? "{{ lang._('Adaptive target selection') }}"
+            : "{{ lang._('Target checks') }}"));
+        section.append($('<p>').append(
+            $('<strong>').text("{{ lang._('Used for this test:') }} "),
+            document.createTextNode(speedtestEvidenceTarget(selected || selection))
+        ));
+        if (adaptive && selected && speedtestHasReading(selected.latency)) {
+            section.append($('<p>').text(
+                "{{ lang._('Median latency:') }} " + speedtestEvidenceNumber(selected.latency, 2, " ms") +
+                " \u2022 {{ lang._('Jitter:') }} " + speedtestEvidenceNumber(selected.jitter, 2, " ms")
+            ));
+        }
+        if (selection.method === 'latency-fallback') {
+            const initial = selection.initialTarget
+                ? " {{ lang._('First choice:') }} " + speedtestEvidenceTarget(selection.initialTarget)
+                : "";
+            section.append($('<p>').text(
+                "{{ lang._('The first choice could not complete its transfer. This target completed a retry.') }}" + initial
+            ));
+        } else if (adaptive && selected && speedtestHasReading(selected.selectionScore)) {
+            const nearest = alternatives[0];
+            const tied = nearest && Number(nearest.selectionScore) === Number(selected.selectionScore);
+            section.append($('<p>').text(
+                (tied ? "{{ lang._('Tied for the lowest score:') }}" : "{{ lang._('Lowest score:') }}") + " " +
+                speedtestEvidenceNumber(selected.selectionScore, 4) +
+                (nearest ? " \u2022 {{ lang._('Next target:') }} " +
+                    speedtestEvidenceTarget(nearest) + " (" + speedtestEvidenceNumber(nearest.selectionScore, 4) + ")" : "")
+            ));
+        }
+        if (adaptive) {
+            const weights = selected?.selectionFactors?.weights || selection.selectionFactors?.weights;
+            const note = weights && !weights.providerPreference &&
+                [weights.latency, weights.jitter, weights.history].every(speedtestHasReading)
+                ? [
+                    Math.round(weights.latency * 100) + "% {{ lang._('median latency') }}",
+                    Math.round(weights.jitter * 100) + "% {{ lang._('jitter') }}",
+                    Math.round(weights.history * 100) + "% {{ lang._('recent throughput') }}"
+                ].join(" \u2022 ") + ". {{ lang._('Sparse history counts less.') }}"
+                : "{{ lang._('Scores reflect the rules in effect when the test ran.') }}";
+            section.append($('<p>').text("{{ lang._('Lower scores rank higher.') }} " + note));
+            const plot = speedtestProbePlot(selected, alternatives);
+            if (plot) {
+                section.append(plot);
+            }
+        }
+        const columns = [
+            "{{ lang._('Network and target') }}",
+            "{{ lang._('Median latency') }}",
+            "{{ lang._('Jitter') }}",
+            "{{ lang._('Probes') }}"
+        ];
+        if (adaptive) {
+            columns.push("{{ lang._('Recent throughput') }}", "{{ lang._('Score') }}");
+        }
+        const head = $('<tr>');
+        columns.forEach(label => head.append($('<th>').attr('scope', 'col').text(label)));
+        const body = $('<tbody>');
+        probes.forEach(function(probe) {
+            const row = $('<tr>');
+            const label = speedtestEvidenceTarget(probe) +
+                (probe === selected ? " \u2014 {{ lang._('Used') }}" : "");
+            row.append($('<th>').attr('scope', 'row').text(label));
+            if (probe.error) {
+                row.append($('<td>').attr('colspan', columns.length - 1).text(probe.error));
+            } else {
+                row.append(
+                    $('<td>').text(speedtestEvidenceNumber(probe.latency, 2, " ms")),
+                    $('<td>').text(speedtestEvidenceNumber(probe.jitter, 2, " ms")),
+                    $('<td>').text(probe.sampleCount ?? "\u2014")
+                );
+                if (adaptive) {
+                    const factors = probe.selectionFactors || {};
+                    row.append(
+                        $('<td>').text(factors.historyRuns
+                            ? speedtestEvidenceNumber(factors.historyThroughputMbps, 2, " Mbps") +
+                                " (" + factors.historyRuns + " {{ lang._('runs') }})"
+                            : "\u2014"),
+                        $('<td>').text(speedtestEvidenceNumber(probe.selectionScore, 4))
+                    );
+                }
+            }
+            body.append(row);
+        });
+        section.append($('<details>').append(
+            $('<summary>').text("{{ lang._('All target checks') }} (" + probes.length + ")"),
+            $('<div>').addClass('table-responsive').append(
+                $('<table>').addClass('table table-condensed opn-probe-table')
+                    .append($('<thead>').append(head), body)
+            )
+        )).show();
     }
 
     function speedtestRenderResult(result, elapsed) {
@@ -2264,42 +2487,8 @@ configctl speedtest serverlist</pre>
             resultBox.text("\u2014");
         }
         const selection = result.selection || {};
-        const probes = selection.probes || [];
-        const checked = probes.length;
-        $('#result_selection').text(
-            speedtestSelectionLabel(selection) +
-            (selection.method === 'manual'
-                ? ""
-                : " \u2014 " + checked + " {{ lang._('targets checked') }}") +
-            (selection.latency === null || selection.latency === undefined
-                ? ""
-                : " \u2014 " + speedtestFormat(selection.latency) + " ms / " +
-                    speedtestFormat(selection.jitter) + " ms jitter") +
-            (selection.selectionScore === null || selection.selectionScore === undefined
-                ? ""
-                : " \u2014 {{ lang._('adaptive score') }} " +
-                    Number(selection.selectionScore).toFixed(3))
-        );
-        $('#speedtest-selection-summary').text(
-            "{{ lang._('Target checks') }} (" + checked + ")"
-        );
-        $('#speedtest-selection-details')
-            .prop('open', false)
-            .toggle(checked > 0);
-        $('#speedtest-selection-probes').text(probes.map(function(probe) {
-            const factors = probe.selectionFactors || {};
-            return (probe.providerLabel || probe.provider) + "/" +
-                (probe.server || probe.serverId || "{{ lang._('automatic') }}") + ": " +
-                (probe.error || (
-                    probe.latency + " ms" +
-                    (factors.historyRuns
-                        ? " \u2022 " + factors.historyRuns + " {{ lang._('recent runs') }}"
-                        : "") +
-                    (probe.selectionScore !== null && probe.selectionScore !== undefined
-                        ? " \u2022 {{ lang._('adaptive score') }} " + Number(probe.selectionScore).toFixed(3)
-                        : "")
-                ));
-        }).join(" \u2022 "));
+        $('#result_selection').text(speedtestSelectionLabel(selection));
+        speedtestRenderSelectionEvidence('#speedtest-run-evidence', selection);
         const warnings = result.warnings || [];
         $('#result_warnings_row,#result_warnings').toggle(warnings.length > 0);
         $('#result_warnings').text(warnings.join(" \u2022 "));
@@ -2335,7 +2524,8 @@ configctl speedtest serverlist</pre>
         speedtestRunSequence += 1;
         speedtestProgressRequest = false;
         speedtestSyncRunControls();
-        $('#speedtest-error,#speedtest-run-summary,#speedtest-live-chart,#speedtest-run-details-fields').hide();
+        $('#speedtest-error,#speedtest-run-summary,#speedtest-live-chart,#speedtest-run-details-fields,' +
+            '#speedtest-run-evidence').hide();
         $('#speedtest-run-details').prop('open', false).hide();
         speedtestResetGauges("{{ lang._('Waiting') }}");
         speedtestRenderProgress({active: true, phase: 'preparing', percent: 0});

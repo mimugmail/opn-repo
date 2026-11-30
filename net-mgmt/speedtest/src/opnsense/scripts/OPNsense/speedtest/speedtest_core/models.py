@@ -79,6 +79,7 @@ class ProbeResult:
             "server": self.server.selection_name,
             "latency": round(self.latency, 2) if self.succeeded else None,
             "jitter": round(self.jitter, 2) if self.succeeded else None,
+            "sampleCount": len(self.samples),
             "score": round(self.score, 2) if self.succeeded else None,
             "selectionScore": (
                 round(self.selection_score, 4)

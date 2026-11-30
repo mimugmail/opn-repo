@@ -1,6 +1,6 @@
 <model>
     <mount>//OPNsense/speedtest</mount>
-    <version>1.2.1</version>
+    <version>1.2.2</version>
     <description>Multi-provider internet speed testing</description>
     <items>
         <ooklaEnabled type="BooleanField">
@@ -32,21 +32,22 @@
             <Required>Y</Required>
         </iperf3Enabled>
         <defaultProvider type="OptionField">
-            <default>cloudflare</default>
+            <default>ookla</default>
             <Required>Y</Required>
             <OptionValues>
+                <ookla>Speedtest.net (Ookla)</ookla>
                 <cloudflare>Cloudflare</cloudflare>
                 <librespeed>LibreSpeed</librespeed>
-                <ookla>Speedtest.net (Ookla)</ookla>
                 <ndt7>M-Lab NDT7</ndt7>
                 <iperf3>iperf3</iperf3>
             </OptionValues>
         </defaultProvider>
         <selectionMode type="OptionField">
-            <default>adaptive</default>
+            <default>preferred</default>
             <Required>Y</Required>
             <OptionValues>
-                <adaptive>Adaptive - live probes and recent results</adaptive>
+                <preferred>Default network first</preferred>
+                <adaptive>Adaptive</adaptive>
                 <latency>Lowest live latency and jitter</latency>
             </OptionValues>
         </selectionMode>

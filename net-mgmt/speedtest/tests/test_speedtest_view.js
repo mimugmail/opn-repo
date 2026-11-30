@@ -21,6 +21,7 @@ function openView(reducedMotion = false) {
         if (!nodes.has(selector)) {
             const node = {
                 value: '',
+                children: [],
                 text(value) {
                     if (value === undefined) {
                         return this.value;
@@ -28,11 +29,15 @@ function openView(reducedMotion = false) {
                     this.value = String(value);
                     return this;
                 },
+                append(...children) {
+                    this.children.push(...children);
+                    return this;
+                },
                 hasClass: () => false
             };
             for (const method of [
                 'hide', 'show', 'toggle', 'attr', 'prop', 'css', 'removeClass', 'toggleClass',
-                'empty', 'each', 'ready'
+                'addClass', 'empty', 'each', 'ready'
             ]) {
                 node[method] = () => node;
             }
@@ -42,7 +47,15 @@ function openView(reducedMotion = false) {
     };
     const context = vm.createContext({
         $,
-        document: {},
+        document: {
+            createElementNS(_namespace, tag) {
+                return {
+                    tag, children: [], attrs: {},
+                    append(...children) { this.children.push(...children); },
+                    setAttribute(name, value) { this.attrs[name] = value; }
+                };
+            }
+        },
         window: {matchMedia: () => ({matches: reducedMotion})},
         performance: {now: () => 0},
         setInterval: () => 1,
@@ -116,4 +129,28 @@ test('reduced motion presents the latest reading without scheduling an animation
         speedtestSetGauge('latency', 16, true);`);
     assert.equal(view.text('#latency'), '16.00');
     assert.equal(view.frames.size, 0);
+});
+
+test('Adaptive history from before sample capture does not draw a trace', () => {
+    const view = openView();
+    const result = view.run(`speedtestProbePlot({provider: 'librespeed', latency: 21.3}, []);`);
+    assert.equal(result, null);
+});
+
+test('the latency chart plots the selected target and one recorded comparison', () => {
+    const view = openView();
+    const plot = view.run(`speedtestProbePlot(
+        {provider:'librespeed', latencySamples:[20, 40, 20]},
+        [
+            {provider:'cloudflare', latencySamples:null},
+            {provider:'ookla', latencySamples:[40]}
+        ]
+    );`);
+    const [line] = plot.children[1].children.filter(element => element.tag === 'polyline');
+    const [point] = plot.children[1].children.filter(element => element.tag === 'circle');
+    const coordinates = line.attrs.points.split(' ').map(value => value.split(',').map(Number));
+    assert.equal(coordinates.length, 3);
+    assert.equal(coordinates[0][1], coordinates[2][1]);
+    assert.ok(coordinates[1][1] < coordinates[0][1]);
+    assert.equal(point.attrs.cy, coordinates[1][1]);
 });

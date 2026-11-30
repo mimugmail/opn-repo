@@ -20,7 +20,12 @@ class SettingsController extends ApiMutableModelControllerBase
     protected function setActionHook()
     {
         $model = $this->getModel();
-        if ((string)$model->ooklaEnabled === '1' && (string)$model->ooklaConsent !== '1') {
+        $config = Config::getInstance()->object()->OPNsense->speedtest ?? null;
+        $hadConsent = (string)($config->ooklaConsent ?? '0') === '1';
+        $hasConsent = (string)$model->ooklaConsent === '1';
+        if ($hasConsent !== $hadConsent) {
+            $model->ooklaEnabled->setValue($hasConsent ? '1' : '0');
+        } elseif (!$hasConsent && (string)$model->ooklaEnabled === '1') {
             throw new UserException(
                 gettext('Ookla requires acceptance of the CLI terms and privacy policy for this device.')
             );

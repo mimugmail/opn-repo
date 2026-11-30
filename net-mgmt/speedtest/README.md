@@ -13,10 +13,11 @@ not removed.
 
 - **Overview** starts an automatic test in one click. The three meters update
   from live readings, then show the final measurements. Open **Measurement
-  details** to inspect the timeline, target, and route.
+  details** to inspect the timeline, target, route, and target checks.
 - **Results** shows recent throughput and averages, lists saved measurements,
   supports text filtering, and exposes provider-supplied client, ISP, network,
-  target, selection, and geo data.
+  target, selection, and geo data. For Adaptive runs, **View** opens the same
+  selection evidence shown in the live result.
 - **Advanced** can run a one-off test against a chosen network or target,
   configure automatic selection, manage providers and their prerequisites,
   and open the OPNsense scheduler. It links to each provider's data policy and
@@ -67,7 +68,7 @@ operator-owned, while plugin-owned packages are reconciled before uninstall.
 
 | Provider | Discovery | Engine | Measured outputs | Default |
 | --- | --- | --- | --- | --- |
-| Speedtest.net (Ookla) | Official or compatible legacy CLI | Optional CLI, installed on demand | Download, upload, latency, jitter; packet loss when supplied | Disabled; consent required |
+| Speedtest.net (Ookla) | Official or compatible legacy CLI | Optional CLI, installed on demand | Download, upload, latency, jitter; packet loss when supplied | Default network after acknowledgement; inactive until then |
 | LibreSpeed | Public JSON or custom endpoints | OPNsense Python standard library | HTTP download, upload, latency, jitter | Enabled |
 | Cloudflare | Automatic edge target | OPNsense Python standard library | HTTP download/upload; latency; packet loss not supplied | Enabled |
 | M-Lab NDT7 | Locate v2 | OPNsense Python TLS/WebSocket client | TCP download/upload and minimum RTT; retransmit metadata | Disabled; consent required |
@@ -77,9 +78,10 @@ Provider cards link to each operator's site, source, policy, and terms. The
 plugin deliberately surfaces trust and data-flow differences:
 
 - Speedtest.net/Ookla's proprietary CLI EULA is personal/non-commercial and
-  restricts use on routers or other non-personal network devices. It is off
-  by default and requires an explicit operator acknowledgement. A compatible
-  older FreeBSD `speedtest-cli` remains usable when it is already installed.
+  restricts use on routers or other non-personal network devices. Saving an
+  explicit acknowledgement enables the provider; clearing it disables the
+  provider. Only acknowledge if the terms allow use on your appliance. An
+  already installed, compatible FreeBSD `speedtest-cli` can be reused.
 - LibreSpeed is LGPL software, but public servers are independently operated;
   the plugin does not enable telemetry or result sharing.
 - Cloudflare's service page documents IP truncation and anonymized measurement
@@ -94,14 +96,21 @@ contract and returns the same normalized result fields. The orchestrator owns
 cross-provider probing, target preference, fallback, history, and live progress;
 provider code owns only its wire protocol and output parser.
 
-Automatic selection is Cloudflare-preferred, not Cloudflare-exclusive. It
-probes all enabled targets, normalizes live latency and jitter, applies recent
-completed throughput history with an increasing confidence weight, and uses
-Cloudflare as the tie-break and first recovery candidate. If Cloudflare is
-clearly slower, unavailable, or fails its transfer, another enabled target
-wins. The selected rationale and per-target factors are retained with the
-result. The public CLI direct-run command also uses this adaptive mode now;
-numeric legacy Ookla commands remain available for compatibility.
+**Default network first** is the initial policy. It tries the configured
+network (Speedtest.net by default) when usable, then Cloudflare and LibreSpeed
+if enabled. The installed model preserves an operator's saved selection
+settings during upgrades. A usable target is ranked by latency and jitter
+within its provider, and failed transfers can be retried on another network.
+
+**Adaptive** does not favor any provider. It compares median probe latency
+(60%), jitter (15%), and recent balanced download/upload throughput (25%),
+giving sparse history less influence. Lower scores rank higher. The saved
+result includes the target checks and a few ranked candidates' latency
+traces, without duplicating transfer history or inventing samples for older
+runs. A failed transfer is shown separately from the original ranking.
+**Lowest live latency** compares latency and jitter without using history.
+The CLI direct-run command honors the configured policy; numeric legacy
+Ookla commands remain available for compatibility.
 
 Adding a provider is intentionally small:
 
@@ -178,7 +187,7 @@ Supported commands:
 Legacy compatibility is retained:
 
 ```sh
-opn_speedtest.py                 # Adaptive selection, Cloudflare preferred
+opn_speedtest.py                 # Use the configured automatic selection policy
 opn_speedtest.py 63762            # Specific numeric Ookla target
 opn_speedtest.py run auto auto   # Cross-network automatic selection
 ```

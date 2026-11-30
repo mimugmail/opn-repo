@@ -309,7 +309,7 @@ class OoklaAdapter(ProviderAdapter):
         server_id = str(payload.get("id", "")).strip()
         if not server_id:
             raise ValueError("Ookla server is missing an id")
-        host_value = str(payload.get("host", "")).strip()
+        host_value = str(payload.get("host") or "").strip()
         parsed = urlsplit(host_value if "://" in host_value else "//" + host_value)
         host = parsed.hostname or host_value.split(":")[0]
         port = payload.get("port") or parsed.port
@@ -373,10 +373,21 @@ class OoklaAdapter(ProviderAdapter):
                 if not line.strip():
                     continue
                 try:
-                    server = self._server_from_json(json.loads(line))
-                except (TypeError, ValueError, json.JSONDecodeError):
+                    payload = json.loads(line)
+                except json.JSONDecodeError:
                     continue
-                servers.append(server)
+                if not isinstance(payload, dict):
+                    continue
+                records = payload.get("servers")
+                if not isinstance(records, list):
+                    records = [payload]
+                for record in records:
+                    if not isinstance(record, dict):
+                        continue
+                    try:
+                        servers.append(self._server_from_json(record))
+                    except (TypeError, ValueError):
+                        continue
             return servers
         completed = self._command(["--list"], timeout=30)
         return self._legacy_servers(completed.stdout)

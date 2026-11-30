@@ -1,15 +1,15 @@
 <form>
     <field>
         <id>speedtest.defaultProvider</id>
-        <label>Automatic preference</label>
+        <label>Default network</label>
         <type>dropdown</type>
-        <help>Preferred provider for near ties and the first fallback candidate. Other providers can still win when live latency or measured history is materially better.</help>
+        <help>Speedtest.net is the default when enabled, acknowledged, and usable. Default network first tries the configured network before Cloudflare and LibreSpeed.</help>
     </field>
     <field>
         <id>speedtest.selectionMode</id>
         <label>Automatic selection</label>
         <type>dropdown</type>
-        <help>Adaptive combines live latency/jitter with recent completed throughput. Lowest latency ignores history and the preferred-provider factor.</help>
+        <help>Default network first ranks providers before comparing their targets. Adaptive combines live latency and jitter with recent throughput. Lowest live latency ignores history.</help>
     </field>
     <field>
         <id>speedtest.autoRefresh</id>

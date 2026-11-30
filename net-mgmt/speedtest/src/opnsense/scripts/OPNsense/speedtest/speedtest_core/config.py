@@ -12,6 +12,8 @@ from .models import PROVIDER_LABELS, Server
 
 
 DEFAULT_CONFIG_PATH = "/conf/config.xml"
+DEFAULT_PROVIDER = "ookla"
+DEFAULT_SELECTION_MODE = "preferred"
 DEFAULT_LIBRESPEED_LIST_URL = "https://librespeed.org/backend-servers/servers.json"
 DEFAULT_CLOUDFLARE_BASE_URL = "https://speed.cloudflare.com"
 DEFAULT_NDT7_LOCATE_URL = (
@@ -84,8 +86,8 @@ class Settings:
             "iperf3": False,
         }
     )
-    default_provider: str = "cloudflare"
-    selection_mode: str = "adaptive"
+    default_provider: str = DEFAULT_PROVIDER
+    selection_mode: str = DEFAULT_SELECTION_MODE
     librespeed_list_url: str = DEFAULT_LIBRESPEED_LIST_URL
     cloudflare_base_url: str = DEFAULT_CLOUDFLARE_BASE_URL
     ndt7_locate_url: str = DEFAULT_NDT7_LOCATE_URL
@@ -129,15 +131,15 @@ def load_settings(config_path: Optional[str] = None) -> Settings:
         )
 
     settings.default_provider = child_text(
-        node, "defaultProvider", "cloudflare"
+        node, "defaultProvider", DEFAULT_PROVIDER
     ).lower()
     if settings.default_provider not in settings.providers:
-        settings.default_provider = "cloudflare"
+        settings.default_provider = DEFAULT_PROVIDER
     settings.selection_mode = child_text(
-        node, "selectionMode", "adaptive"
+        node, "selectionMode", DEFAULT_SELECTION_MODE
     ).lower()
-    if settings.selection_mode not in ("adaptive", "latency"):
-        settings.selection_mode = "adaptive"
+    if settings.selection_mode not in ("preferred", "adaptive", "latency"):
+        settings.selection_mode = DEFAULT_SELECTION_MODE
 
     settings.librespeed_list_url = normalize_http_url(
         child_text(node, "librespeedListUrl"),

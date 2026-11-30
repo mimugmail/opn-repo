@@ -3,12 +3,12 @@
         <id>speedtest.ooklaEnabled</id>
         <label>Provider enabled</label>
         <type>checkbox</type>
-        <help>Allow Ookla Speedtest targets. The official CLI is an optional package installed only when requested.</help>
+        <help>Acknowledging the terms enables Speedtest.net. You can turn it off later without clearing your acknowledgement. If no compatible client is present, enabling installs the required CLI.</help>
     </field>
     <field>
         <id>speedtest.ooklaConsent</id>
         <label>Accept Ookla CLI terms for this device</label>
         <type>checkbox</type>
-        <help>The official CLI is personal, non-commercial software whose EULA limits network-device use. Enable Ookla only after reviewing and accepting responsibility for the terms and privacy policy shown in the provider profile.</help>
+        <help>Only acknowledge if the terms permit use on this device. The official CLI is personal, non-commercial software whose EULA limits network-device use. Review the terms and privacy policy linked above. Clearing this acknowledgement disables the provider.</help>
     </field>
 </form>
