@@ -1282,11 +1282,14 @@ class ProviderParsingTests(unittest.TestCase):
                 "ping": {"latency": 4.0, "jitter": 0.4},
                 "download": {"bandwidth": 12500000},
                 "upload": {"bandwidth": 2500000},
-                "result": {"url": "https://www.speedtest.net/result/example"},
+                "result": {},
             },
         ]
         process = mock.Mock()
-        process.stdout = io.StringIO("".join(json.dumps(event) + "\n" for event in events))
+        process.stdout = io.StringIO(
+            "[2026-11-30 10:00:00] ignored diagnostics line\n"
+            + "".join(json.dumps(event) + "\n" for event in events)
+        )
         process.stderr = io.StringIO()
         process.args = ["speedtest"]
         process.wait.return_value = 0
@@ -1299,6 +1302,7 @@ class ProviderParsingTests(unittest.TestCase):
             )
         self.assertEqual(result.download, 100.0)
         self.assertEqual(result.upload, 20.0)
+        self.assertEqual(result.link, "")
         progress.sample.assert_any_call("download", 100.0, 1.0, 50.0)
         progress.sample.assert_any_call("upload", 20.0, 2.0, 75.0)
         phases = [call.args[0] for call in progress.update.call_args_list]
