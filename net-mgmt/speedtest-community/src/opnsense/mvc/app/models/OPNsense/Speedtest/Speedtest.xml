@@ -113,6 +113,83 @@
             <MaximumValue>8</MaximumValue>
             <Required>Y</Required>
         </transferStreams>
+        <shaper>
+            <enabled type="BooleanField">
+                <default>0</default>
+                <Required>Y</Required>
+            </enabled>
+            <interface type="InterfaceField">
+                <default>wan</default>
+                <Required>Y</Required>
+            </interface>
+            <dsltype type="OptionField">
+                <default>none</default>
+                <Required>Y</Required>
+                <OptionValues>
+                    <none>Ethernet, fibre, cable</none>
+                    <ptm>VDSL2 (PTM)</ptm>
+                    <atm>ADSL (ATM)</atm>
+                </OptionValues>
+            </dsltype>
+            <schedule type="BooleanField">
+                <default>0</default>
+                <Required>Y</Required>
+            </schedule>
+            <frequency type="IntegerField">
+                <default>3</default>
+                <Required>Y</Required>
+                <MinimumValue>1</MinimumValue>
+                <MaximumValue>6</MaximumValue>
+                <ValidationMessage>The frequency must be between 1 and 6 intervals.</ValidationMessage>
+            </frequency>
+            <offset type="IntegerField">
+                <default>3</default>
+                <Required>Y</Required>
+                <MinimumValue>0</MinimumValue>
+                <MaximumValue>59</MaximumValue>
+                <ValidationMessage>The schedule offset must be between 0 and 59 minutes.</ValidationMessage>
+            </offset>
+            <multiple type="IntegerField">
+                <default>3</default>
+                <Required>Y</Required>
+                <MinimumValue>1</MinimumValue>
+                <MaximumValue>5</MaximumValue>
+                <ValidationMessage>The number of measurements must be between 1 and 5.</ValidationMessage>
+            </multiple>
+            <threshold_down type="IntegerField">
+                <default>90</default>
+                <Required>Y</Required>
+                <MinimumValue>50</MinimumValue>
+                <MaximumValue>100</MaximumValue>
+                <ValidationMessage>The download threshold must be between 50 and 100 percent.</ValidationMessage>
+            </threshold_down>
+            <threshold_up type="IntegerField">
+                <default>90</default>
+                <Required>Y</Required>
+                <MinimumValue>50</MinimumValue>
+                <MaximumValue>100</MaximumValue>
+                <ValidationMessage>The upload threshold must be between 50 and 100 percent.</ValidationMessage>
+            </threshold_up>
+            <days type="IntegerField">
+                <default>1</default>
+                <Required>Y</Required>
+                <MinimumValue>1</MinimumValue>
+                <MaximumValue>30</MaximumValue>
+                <ValidationMessage>The number of days must be between 1 and 30.</ValidationMessage>
+            </days>
+            <minchange type="IntegerField">
+                <default>2</default>
+                <Required>Y</Required>
+                <MinimumValue>0</MinimumValue>
+                <MaximumValue>100</MaximumValue>
+                <ValidationMessage>The minimum change must be between 0 and 100 percent.</ValidationMessage>
+            </minchange>
+            <address type="NetworkField">
+                <Required>N</Required>
+                <NetMaskAllowed>N</NetMaskAllowed>
+                <AddressFamily>ipv4</AddressFamily>
+            </address>
+        </shaper>
         <servers>
             <server type="ArrayField">
                 <enabled type="BooleanField">

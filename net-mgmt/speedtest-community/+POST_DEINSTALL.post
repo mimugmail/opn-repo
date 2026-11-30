@@ -6,5 +6,6 @@
 if [ -z "${PKG_UPGRADE-}" ]; then
     rm -f /var/run/opnsense-speedtest-progress.json
     rm -f /var/run/opnsense-speedtest.lock
+    rm -f /tmp/speedtest_shaper.lock
     rm -rf /var/db/speedtest/managed-packages
 fi

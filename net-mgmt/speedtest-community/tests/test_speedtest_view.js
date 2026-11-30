@@ -152,6 +152,26 @@ test('reduced motion presents the latest reading without scheduling an animation
     assert.equal(view.frames.size, 0);
 });
 
+test('traffic shaper history renders changed and unchanged pipe rates', () => {
+    const view = openView();
+    const result = view.run(`[
+        speedtestShaperFormatPipe({
+            'download before (Mbit/s)':'100',
+            'download after (Mbit/s)':'90',
+            download:'lowered'
+        }, 'download'),
+        speedtestShaperFormatPipe({
+            'upload before (Mbit/s)':'0.75',
+            'upload after (Mbit/s)':'0.75',
+            upload:'kept'
+        }, 'upload')
+    ]`);
+    assert.deepEqual(Array.from(result), [
+        '100 \u2192 90 Mbit/s (lowered)',
+        '0.75 Mbit/s (kept)'
+    ]);
+});
+
 test('Adaptive history from before sample capture does not draw a trace', () => {
     const view = openView();
     const result = view.run(`speedtestProbePlot({provider: 'librespeed', latency: 21.3}, []);`);

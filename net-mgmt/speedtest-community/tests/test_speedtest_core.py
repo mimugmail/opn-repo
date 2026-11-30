@@ -25,6 +25,7 @@ sys.path.insert(0, str(SCRIPT_ROOT))
 
 import speedtest_core.history as history  # noqa: E402
 import speedtest_core.http as speedtest_http  # noqa: E402
+import scheduled  # noqa: E402
 from speedtest_core.config import Settings, load_settings, normalize_http_url  # noqa: E402
 from speedtest_core.errors import ProviderUnavailableError, SpeedtestError  # noqa: E402
 from speedtest_core.history import FIELDS, append_result, clear_history, read_log  # noqa: E402
@@ -39,6 +40,68 @@ from speedtest_core.providers.ndt7 import Ndt7Adapter  # noqa: E402
 from speedtest_core.providers.ookla import OoklaAdapter  # noqa: E402
 from speedtest_core.providers import provider_adapters  # noqa: E402
 from speedtest_core.websocket import WebSocket, WebSocketClosed  # noqa: E402
+
+
+class ScheduledMeasurementTests(unittest.TestCase):
+    def test_measurement_count_is_clamped_to_model_limits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "config.xml"
+            config.write_text(
+                "<opnsense><OPNsense><speedtest><shaper><multiple>99</multiple>"
+                "</shaper></speedtest></OPNsense></opnsense>",
+                encoding="utf-8",
+            )
+            self.assertEqual(scheduled.measurement_count(config), 5)
+            config.write_text(
+                "<opnsense><OPNsense><speedtest><shaper><multiple>invalid</multiple>"
+                "</shaper></speedtest></OPNsense></opnsense>",
+                encoding="utf-8",
+            )
+            self.assertEqual(scheduled.measurement_count(config), 3)
+
+    @mock.patch.object(
+        scheduled.subprocess,
+        "run",
+        side_effect=subprocess.TimeoutExpired(["opn_speedtest.py"], 360),
+    )
+    def test_automatic_measurement_timeout_does_not_abort_the_batch(self, run):
+        result = scheduled.run_measurement()
+        self.assertEqual(result["error"], "Automatic Speedtest timed out after 360 seconds")
+        self.assertIn("auto", run.call_args.args[0])
+
+    @mock.patch.object(scheduled, "save_state")
+    @mock.patch.object(scheduled.time, "sleep")
+    @mock.patch.object(scheduled, "run_measurement")
+    @mock.patch.object(scheduled, "measurement_count", return_value=3)
+    def test_scheduled_run_keeps_successful_automatic_results(
+        self, _count, run_measurement, sleep, save_state
+    ):
+        run_measurement.side_effect = [
+            {"provider": "cloudflare", "download": 100.0, "upload": 20.0},
+            {"error": "temporary target failure"},
+            {"provider": "librespeed", "download": 95.0, "upload": 19.0},
+        ]
+        result = scheduled.run()
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["attempted"], 3)
+        self.assertEqual(result["completed"], 2)
+        self.assertEqual(result["download"], 100.0)
+        self.assertEqual(result["upload"], 20.0)
+        self.assertEqual(sleep.call_count, 2)
+        save_state.assert_called_once_with(result)
+
+    @mock.patch.object(scheduled, "save_state")
+    @mock.patch.object(scheduled.time, "sleep")
+    @mock.patch.object(scheduled, "run_measurement", return_value={"error": "offline"})
+    @mock.patch.object(scheduled, "measurement_count", return_value=1)
+    def test_scheduled_run_reports_total_failure(
+        self, _count, _run_measurement, _sleep, save_state
+    ):
+        result = scheduled.run()
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["completed"], 0)
+        self.assertEqual(result["error"], "offline")
+        save_state.assert_called_once_with(result)
 
 
 class InterfaceRenderingTests(unittest.TestCase):

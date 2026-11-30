@@ -63,8 +63,13 @@ not removed.
   filter by network, server, or other saved details. **Export CSV** downloads
   the complete local history. **Clear history** deletes both the current
   history and any remaining legacy CSV.
-- **Advanced** controls automatic selection, providers, target catalogs, and
-  scheduling. To run one test without changing your defaults, select
+- **Traffic shaping** manages opt-in scheduled measurements and automatic WAN
+  pipe updates from recent successful results. Existing shaper rules are
+  detected by interface and direction; pipe creation requires a separate
+  confirmed action. The update history records why each pipe changed or was
+  kept.
+- **Advanced** controls automatic selection, providers, and target catalogs. To
+  run one test without changing your defaults, select
   **Network source** and **Measurement target**, then click **Run with these
   options**. Provider settings list capabilities and link to provider policies
   and terms. **About Speedtest** shows the installed package, build hash, ABI,
@@ -134,21 +139,35 @@ control the candidate limit per provider, latency samples, probe timeout and
 concurrency, transfer duration, and parallel streams. Transfer settings apply
 only to engines that support them.
 
-### Schedule and troubleshoot
+### Schedule, shape, and troubleshoot
 
-Use **Advanced > Manage schedules** to open the OPNsense Cron editor. Select
-**Run a measurement with network and target selection (json)** with parameters
-`auto auto`, or give an enabled provider and target. The plugin does not create
-a schedule on install. Set a cadence that fits your bandwidth and provider
-usage policy, particularly for a shared WAN.
+Use **Traffic shaping > Scheduled measurements** to create one to six evenly
+spaced overnight intervals. Each interval runs the configured number of
+automatic tests through the same provider and target selection policy as a
+one-click test. The plugin does not create cron jobs until the operator saves
+and applies the schedule. Automatic shaping can be enabled separately; it runs
+35 minutes after the last scheduled interval, which exceeds the scheduler's
+worst-case five-test timeout and prevents it from reading an incomplete batch.
+
+Shaping uses the best valid result of each hour and then each day to reduce the
+effect of busy periods and slow targets. Lowering is immediate once the result
+is below the configured change threshold. Raising waits for repeated healthy
+days and a conservative raise window. The selected interface's shaper pipes
+are discovered through enabled rules; ambiguous or missing pipes stop the
+update without changing configuration. **Create shaper** creates default
+FQ-CoDel pipes, queues, and rules for directions that do not have one, with the
+firewall address excluded so the Speedtest does not measure an already shaped
+path. On WAN-address changes, that exclusion is refreshed by the plugin hook.
+MSS clamping and every pipe update remain explicit, logged operations.
 
 With OPNsense local logging enabled, use **Reporting > Speedtest > Log File**
 to inspect start, completion, and failure messages. Select **Informational**
 to see normal starts and completions; **Warning** filters those out.
 Provider state, failed probes, and transfer warnings also help explain missing
 targets or results. The route details record the firewall's resolved route
-when available; the plugin does not bind tests to a specific WAN or address
-family, change routing, or tune a traffic shaper.
+when available; measurements do not bind traffic to a specific WAN or address
+family or change routing. Traffic-shaper writes are made only through the
+opt-in controls described above.
 
 The UI, MVC controllers, configuration model, validation, configd actions, ACL,
 syslog integration, history, scheduling, and orchestration use OPNsense-standard

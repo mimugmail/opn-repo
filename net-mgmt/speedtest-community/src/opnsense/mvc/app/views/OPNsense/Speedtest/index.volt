@@ -721,6 +721,34 @@
             flex-direction: column;
         }
     }
+    .opn-shaper-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        margin-top: 1rem;
+    }
+    .opn-shaper-status {
+        margin-top: 1rem;
+    }
+    .opn-shaper-summary {
+        display: grid;
+        grid-template-columns: minmax(12rem, 1fr) minmax(12rem, 2fr);
+        gap: 1rem;
+        margin: 1rem 0;
+    }
+    .opn-shaper-summary > div {
+        padding: 0.75rem 1rem;
+        border: 1px solid var(--opn-speedtest-rule);
+        border-radius: 6px;
+    }
+    .opn-shaper-summary span,
+    .opn-shaper-summary small {
+        display: block;
+    }
+    .opn-shaper-history th,
+    .opn-shaper-history td {
+        vertical-align: top;
+    }
 </style>
 
 <div class="opn-speedtest">
@@ -737,6 +765,7 @@
     <ul class="nav nav-tabs" data-tabs="tabs" id="speedtest-tabs">
         <li class="active"><a data-toggle="tab" href="#speedtest-run">{{ lang._('Overview') }}</a></li>
         <li><a data-toggle="tab" href="#speedtest-results-history">{{ lang._('Results') }}</a></li>
+        <li><a data-toggle="tab" href="#speedtest-shaper">{{ lang._('Traffic shaping') }}</a></li>
         <li><a data-toggle="tab" href="#speedtest-settings">{{ lang._('Advanced') }}</a></li>
     </ul>
 
@@ -960,6 +989,101 @@
             </div>
         </div>
 
+        <div class="tab-pane fade" id="speedtest-shaper">
+            <h2>{{ lang._('Traffic shaping') }}</h2>
+            <div class="alert alert-warning">
+                {{ lang._('Automatic shaping is disabled by default. Enable it only after reviewing the selected WAN interface and existing traffic-shaper rules. Speedtest traffic itself is excluded from rules created here.') }}
+            </div>
+            <div class="alert opn-shaper-status" id="speedtest-shaper-status"
+                 role="status" aria-live="polite" style="display:none"></div>
+
+            <div class="content-box opn-settings-surface">
+                <h3>{{ lang._('Scheduled measurements') }}</h3>
+                <p class="help-block">
+                    {{ lang._('Measurements run overnight through the same automatic provider selection used on the Overview tab. Results feed the shaper calculation only after they have completed successfully.') }}
+                </p>
+                {{ partial("layout_partials/base_form", ['fields':scheduleForm, 'id':'frm_speedtest_schedule']) }}
+                <div class="opn-shaper-actions">
+                    <button class="btn btn-primary" id="saveScheduleAct" type="button">
+                        {{ lang._('Save schedule settings') }}
+                        <i id="saveScheduleAct_progress"></i>
+                    </button>
+                    <button class="btn btn-default" id="applyScheduleAct" type="button">
+                        {{ lang._('Save and apply schedule') }}
+                        <i id="applyScheduleAct_progress"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="content-box opn-settings-surface">
+                <h3>{{ lang._('Automatic pipe updates') }}</h3>
+                <p class="help-block">
+                    {{ lang._('The updater uses the best valid hourly result from recent days, lowers immediately when the configured safety margin requires it, and raises only after repeated healthy days. Existing pipes on the selected interface are detected and updated; ambiguous or missing pipes are reported without changing anything.') }}
+                </p>
+                {{ partial("layout_partials/base_form", ['fields':shaperForm, 'id':'frm_speedtest_shaper']) }}
+                <div class="opn-shaper-summary">
+                    <div>
+                        <strong>{{ lang._('MSS clamping') }}</strong>
+                        <span id="speedtest-shaper-mss">{{ lang._('Checking...') }}</span>
+                        <small>{{ lang._('For PPPoE and other sub-1500 MTU links') }}</small>
+                    </div>
+                    <div>
+                        <strong>{{ lang._('Safety model') }}</strong>
+                        <span>{{ lang._('No pipe writes occur unless exactly one pipe can be identified per direction.') }}</span>
+                        <small>{{ lang._('The firewall reloads only after a valid configuration is saved.') }}</small>
+                    </div>
+                </div>
+                <div class="opn-shaper-actions">
+                    <button class="btn btn-primary" id="saveShaperAct" type="button">
+                        {{ lang._('Save shaper settings') }}
+                        <i id="saveShaperAct_progress"></i>
+                    </button>
+                    <button class="btn btn-default" id="createShaperAct" type="button">
+                        {{ lang._('Create shaper') }}
+                        <i id="createShaperAct_progress"></i>
+                    </button>
+                    <button class="btn btn-default" id="applyShaperAct" type="button">
+                        {{ lang._('Apply now') }}
+                        <i id="applyShaperAct_progress"></i>
+                    </button>
+                    <button class="btn btn-default" id="setMssAct" type="button" style="display:none">
+                        {{ lang._('Set MSS clamping') }}
+                        <i id="setMssAct_progress"></i>
+                    </button>
+                </div>
+            </div>
+
+            <h3>{{ lang._('Pipe update history') }}</h3>
+            <p class="help-block">
+                {{ lang._('Every scheduled or manual update records the pipe value, reason, and result basis.') }}
+            </p>
+            <div class="opn-shaper-actions">
+                <a class="btn btn-default btn-sm" href="/api/speedtest/shaper/export">
+                    {{ lang._('Export CSV') }}
+                </a>
+                <button class="btn btn-default btn-sm" id="clearShaperHistoryAct" type="button">
+                    {{ lang._('Clear history') }}
+                    <i id="clearShaperHistoryAct_progress"></i>
+                </button>
+            </div>
+            <div class="content-box table-responsive">
+                <table class="table table-condensed opn-shaper-history">
+                    <thead>
+                        <tr>
+                            <th>{{ lang._('Time (UTC)') }}</th>
+                            <th>{{ lang._('Download') }}</th>
+                            <th>{{ lang._('Upload') }}</th>
+                            <th>{{ lang._('Measured best') }}</th>
+                            <th>{{ lang._('Basis / message') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody id="speedtest-shaper-history">
+                        <tr><td colspan="5" class="text-muted">{{ lang._('Loading pipe updates...') }}</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
         <div class="tab-pane fade" id="speedtest-settings">
             <h2>{{ lang._('Run a specific test') }}</h2>
             <p class="help-block">
@@ -1089,13 +1213,13 @@
                 <div>
                     <strong>{{ lang._('Scheduled measurements') }}</strong>
                     <div class="help-block">
-                        {{ lang._('Use the OPNsense Cron editor with the automatic command.') }}
+                        {{ lang._('Configure the built-in interval schedule and the following shaper update together.') }}
                     </div>
-                    <code>configctl speedtest run-provider auto auto</code>
+                    <code>configctl speedtest scheduled</code>
                 </div>
-                <a href="/ui/cron" class="btn btn-default">
-                    <i class="fa fa-clock-o" aria-hidden="true"></i> {{ lang._('Manage schedules') }}
-                </a>
+                <button class="btn btn-default" id="openTrafficShapingAct" type="button">
+                    <i class="fa fa-clock-o" aria-hidden="true"></i> {{ lang._('Traffic shaping') }}
+                </button>
             </div>
             <div class="content-box" style="padding-bottom:1.5rem">
                 <div class="col-md-12 __mt">
@@ -1112,6 +1236,11 @@ configctl speedtest discover all
 configctl speedtest run-provider auto auto
 configctl speedtest progress
 configctl speedtest results 1000
+configctl speedtest scheduled
+configctl speedtest setshaper
+configctl speedtest setshaper now
+configctl speedtest createshaper
+configctl speedtest shaperhistory
 configctl speedtest showstat
 configctl speedtest showlog
 configctl speedtest showrecent
@@ -1234,6 +1363,8 @@ configctl speedtest serverlist</pre>
             }
             [
                 'frm_speedtest_settings',
+                'frm_speedtest_schedule',
+                'frm_speedtest_shaper',
                 'frm_speedtest_provider_cloudflare',
                 'frm_speedtest_provider_librespeed',
                 'frm_speedtest_provider_ookla',
@@ -1243,12 +1374,133 @@ configctl speedtest serverlist</pre>
                 setFormData(formId, data);
             });
             speedtestSettings = data.speedtest || {};
+            speedtestShaperButtons();
             formatTokenizersUI();
             $('.selectpicker').selectpicker('refresh');
             if (callback) {
                 callback(data, status);
             }
         });
+    }
+
+    function speedtestShaperEnabled() {
+        return $('[id="speedtest.shaper.enabled"]').is(':checked');
+    }
+
+    function speedtestShaperButtons() {
+        const enabled = speedtestShaperEnabled();
+        $('#createShaperAct, #applyShaperAct').prop('disabled', !enabled);
+    }
+
+    function speedtestShaperFeedback(data, status) {
+        const requestStatus = status || (data?.error ? "error" : "success");
+        const failed = requestStatus !== "success" || data?.status === "error" || data?.error;
+        const disabled = data?.status === "disabled";
+        const message = data?.message || data?.error ||
+            (failed ? "{{ lang._('The traffic shaper request failed.') }}" : "{{ lang._('Traffic shaper settings saved.') }}");
+        $('#speedtest-shaper-status')
+            .removeClass('alert-success alert-warning alert-danger')
+            .addClass(disabled ? 'alert-warning' : (failed ? 'alert-danger' : 'alert-success'))
+            .text(message)
+            .show();
+    }
+
+    function speedtestShaperMssReload() {
+        ajaxGet("/api/speedtest/shaper/mss", {}, function(data, status) {
+            const missing = status === "success" && data?.status === "missing";
+            $('#speedtest-shaper-mss')
+                .toggleClass('text-danger', missing)
+                .text(data?.message || "{{ lang._('MSS status unavailable') }}");
+            $('#setMssAct').toggle(missing);
+        });
+    }
+
+    function speedtestShaperFormatPipe(row, direction) {
+        const beforeValue = row[direction + " before (Mbit/s)"];
+        const afterValue = row[direction + " after (Mbit/s)"];
+        if (beforeValue === undefined || beforeValue === "") {
+            return "";
+        }
+        const format = function(value) {
+            const numeric = Number.parseFloat(value);
+            if (!Number.isFinite(numeric)) {
+                return String(value);
+            }
+            return numeric < 20 ? numeric.toFixed(3).replace(/\.?0+$/, "") : numeric.toFixed(0);
+        };
+        const bandwidth = beforeValue === afterValue
+            ? format(afterValue)
+            : format(beforeValue) + " \u2192 " + format(afterValue);
+        const note = String(row[direction] || "");
+        return bandwidth + " Mbit/s" + (note ? " (" + note + ")" : "");
+    }
+
+    function speedtestShaperHistoryReload() {
+        ajaxGet("/api/speedtest/shaper/history", {}, function(rows, status) {
+            const body = $('#speedtest-shaper-history').empty();
+            if (status !== "success" || !Array.isArray(rows)) {
+                body.append($('<tr/>').append(
+                    $('<td colspan="5" class="text-danger"/>').text(
+                        rows?.error || "{{ lang._('Pipe update history is unavailable.') }}"
+                    )
+                ));
+                return;
+            }
+            if (!rows.length) {
+                body.append($('<tr/>').append(
+                    $('<td colspan="5" class="text-muted"/>').text(
+                        "{{ lang._('No pipe updates have been recorded yet.') }}"
+                    )
+                ));
+                return;
+            }
+            rows.forEach(function(row) {
+                const tr = $('<tr/>').append(
+                    $('<td/>').text(String(row["time (UTC)"] || "").replace(" ", "T"))
+                );
+                if (row.status === "error") {
+                    tr.append(
+                        $('<td colspan="4" class="text-danger"/>').text(row.message || "")
+                    );
+                } else {
+                    const bestDownload = row["best download (Mbit/s)"];
+                    const bestUpload = row["best upload (Mbit/s)"];
+                    let measured = "\u2013";
+                    if (bestDownload !== "" && bestUpload !== "") {
+                        measured = Number.parseFloat(bestDownload).toFixed(2) + " / " +
+                            Number.parseFloat(bestUpload).toFixed(2) + " Mbps";
+                    }
+                    tr.append(
+                        $('<td/>').text(speedtestShaperFormatPipe(row, "download")),
+                        $('<td/>').text(speedtestShaperFormatPipe(row, "upload")),
+                        $('<td/>').text(measured),
+                        $('<td/>').text(row.basis || "")
+                    );
+                }
+                body.append(tr);
+            });
+        });
+    }
+
+    function speedtestShaperSaveAndRun(button, endpoint) {
+        const progress = '#' + button + '_progress';
+        $(progress).addClass("fa fa-spinner fa-pulse");
+        saveFormToEndpoint(
+            url = "/api/speedtest/shaper/set",
+            formid = 'frm_speedtest_shaper',
+            callback_ok = function() {
+                ajaxCall(endpoint, {}, function(data, status) {
+                    $(progress).removeClass("fa fa-spinner fa-pulse");
+                    speedtestShaperFeedback(data, status);
+                    speedtestShaperMssReload();
+                    speedtestShaperHistoryReload();
+                });
+            },
+            disable_dialog = true,
+            callback_fail = function() {
+                $(progress).removeClass("fa fa-spinner fa-pulse");
+            }
+        );
     }
 
     function speedtestNiceMaximum(value, minimum = 100) {
@@ -2711,7 +2963,13 @@ configctl speedtest serverlist</pre>
                 $("#{{serverGrid['table_id']}}").bootgrid("reload");
             } else if (target === '#speedtest-results-history') {
                 speedtestResultsReload();
+            } else if (target === '#speedtest-shaper') {
+                speedtestShaperMssReload();
+                speedtestShaperHistoryReload();
             }
+        });
+        $('#openTrafficShapingAct').click(function() {
+            $('#speedtest-tabs a[href="#speedtest-shaper"]').tab('show');
         });
         $('#speedtest-results-search').on('input', function() {
             speedtestRenderResults($(this).val());
@@ -2774,6 +3032,103 @@ configctl speedtest serverlist</pre>
                 disable_dialog = false,
                 callback_fail = function() {
                     button.prop('disabled', false);
+                }
+            );
+        });
+
+        $('[id="speedtest.shaper.enabled"]').change(speedtestShaperButtons);
+        $('#saveScheduleAct').click(function() {
+            $('#saveScheduleAct_progress').addClass("fa fa-spinner fa-pulse");
+            saveFormToEndpoint(
+                url = "/api/speedtest/shaper/set",
+                formid = 'frm_speedtest_schedule',
+                callback_ok = function(data, status) {
+                    $('#saveScheduleAct_progress').removeClass("fa fa-spinner fa-pulse");
+                    speedtestShaperFeedback(data, status);
+                },
+                disable_dialog = false,
+                callback_fail = function() {
+                    $('#saveScheduleAct_progress').removeClass("fa fa-spinner fa-pulse");
+                }
+            );
+        });
+        $('#applyScheduleAct').click(function() {
+            $('#applyScheduleAct_progress').addClass("fa fa-spinner fa-pulse");
+            saveFormToEndpoint(
+                url = "/api/speedtest/shaper/set",
+                formid = 'frm_speedtest_schedule',
+                callback_ok = function() {
+                    ajaxCall("/api/speedtest/shaper/schedule", {}, function(data, status) {
+                        $('#applyScheduleAct_progress').removeClass("fa fa-spinner fa-pulse");
+                        speedtestShaperFeedback(data, status);
+                    });
+                },
+                disable_dialog = true,
+                callback_fail = function() {
+                    $('#applyScheduleAct_progress').removeClass("fa fa-spinner fa-pulse");
+                }
+            );
+        });
+        $('#saveShaperAct').click(function() {
+            $('#saveShaperAct_progress').addClass("fa fa-spinner fa-pulse");
+            saveFormToEndpoint(
+                url = "/api/speedtest/shaper/set",
+                formid = 'frm_speedtest_shaper',
+                callback_ok = function(data, status) {
+                    $('#saveShaperAct_progress').removeClass("fa fa-spinner fa-pulse");
+                    speedtestLoadSettingsForms();
+                    speedtestShaperFeedback(data, status);
+                    speedtestShaperMssReload();
+                },
+                disable_dialog = false,
+                callback_fail = function() {
+                    $('#saveShaperAct_progress').removeClass("fa fa-spinner fa-pulse");
+                }
+            );
+        });
+        $('#createShaperAct').click(function() {
+            stdDialogConfirm(
+                "{{ lang._('Create traffic shaper') }}",
+                "{{ lang._('Create the WAN download/upload pipes, queues, and rules on the selected interface where none exist? Rules created here exclude the firewall address so the Speedtest itself is not shaped.') }}",
+                "{{ lang._('Yes') }}",
+                "{{ lang._('Cancel') }}",
+                function() {
+                    speedtestShaperSaveAndRun('createShaperAct', "/api/speedtest/shaper/create");
+                }
+            );
+        });
+        $('#applyShaperAct').click(function() {
+            speedtestShaperSaveAndRun('applyShaperAct', "/api/speedtest/shaper/apply");
+        });
+        $('#setMssAct').click(function() {
+            stdDialogConfirm(
+                "{{ lang._('Set MSS clamping') }}",
+                "{{ lang._('Set the WAN interface MSS to its MTU and reload the firewall rules?') }}",
+                "{{ lang._('Yes') }}",
+                "{{ lang._('Cancel') }}",
+                function() {
+                    $('#setMssAct_progress').addClass("fa fa-spinner fa-pulse");
+                    ajaxCall("/api/speedtest/shaper/setmss", {}, function(data, status) {
+                        $('#setMssAct_progress').removeClass("fa fa-spinner fa-pulse");
+                        speedtestShaperFeedback(data, status);
+                        speedtestShaperMssReload();
+                    });
+                }
+            );
+        });
+        $('#clearShaperHistoryAct').click(function() {
+            stdDialogConfirm(
+                "{{ lang._('Clear pipe update history') }}",
+                "{{ lang._('Clear the saved list of traffic shaper updates?') }}",
+                "{{ lang._('Yes') }}",
+                "{{ lang._('Cancel') }}",
+                function() {
+                    $('#clearShaperHistoryAct_progress').addClass("fa fa-spinner fa-pulse");
+                    ajaxCall("/api/speedtest/shaper/clearhistory", {}, function(data, status) {
+                        $('#clearShaperHistoryAct_progress').removeClass("fa fa-spinner fa-pulse");
+                        speedtestShaperFeedback(data, status);
+                        speedtestShaperHistoryReload();
+                    });
                 }
             );
         });
