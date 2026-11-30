@@ -65,17 +65,14 @@ not removed.
   stored history. **Export CSV** downloads the complete local history.
   **Clear history** deletes both the current history and any remaining legacy
   CSV.
-- **Automation** separates opt-in scheduled measurements from automatic WAN
-  pipe updates from recent successful results. Existing shaper rules are
-  detected by interface and direction; pipe creation requires a separate
-  confirmed action. The update history records why each pipe changed or was
-  kept.
-- **Settings** controls automatic selection, providers, and target catalogs. To
-  run one test without changing your defaults, select
+- **Settings** groups General, Providers, Targets, Automation, and About in
+  focused subtabs. To run one test without changing your defaults, select
   **Network source** and **Measurement target**, then click **Run with these
   options**. Provider settings list capabilities and link to provider policies
-  and terms. **About Speedtest** shows the installed package, build hash, ABI,
-  architecture, and any separately supplied measurement clients.
+  and terms. Automation separates opt-in scheduled measurements from automatic
+  WAN pipe updates; pipe creation remains a confirmed action, and update
+  history records each change. About shows the installed package, build hash,
+  ABI, architecture, and separately supplied measurement clients.
 - Add the **Speedtest** widget to the OPNsense dashboard for the latest
   measurement and average latency, download, and upload.
 
@@ -143,7 +140,7 @@ only to engines that support them.
 
 ### Schedule, shape, and troubleshoot
 
-Use **Automation > Scheduled measurements** to create one to six evenly
+Use **Settings > Automation > Scheduled measurements** to create one to six evenly
 spaced overnight intervals. Each interval runs the configured number of
 automatic tests through the same provider and target selection policy as a
 one-click test. The plugin does not create cron jobs until the operator saves

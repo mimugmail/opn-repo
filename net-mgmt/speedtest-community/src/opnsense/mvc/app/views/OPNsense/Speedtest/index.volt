@@ -749,6 +749,12 @@
     .opn-shaper-history td {
         vertical-align: top;
     }
+    .opn-settings-tabs {
+        margin-bottom: 1.5rem;
+    }
+    .opn-settings-content > .tab-pane {
+        padding-top: 0.25rem;
+    }
 </style>
 
 <div class="opn-speedtest">
@@ -765,7 +771,6 @@
     <ul class="nav nav-tabs" data-tabs="tabs" id="speedtest-tabs">
         <li class="active"><a data-toggle="tab" href="#speedtest-run">{{ lang._('Overview') }}</a></li>
         <li><a data-toggle="tab" href="#speedtest-results-history">{{ lang._('Results') }}</a></li>
-        <li><a data-toggle="tab" href="#speedtest-automation">{{ lang._('Automation') }}</a></li>
         <li><a data-toggle="tab" href="#speedtest-settings">{{ lang._('Settings') }}</a></li>
     </ul>
 
@@ -989,8 +994,16 @@
             </div>
         </div>
 
-        <div class="tab-pane fade" id="speedtest-automation">
-            <h2>{{ lang._('Automation') }}</h2>
+        <div class="tab-pane fade" id="speedtest-settings">
+            <ul class="nav nav-pills opn-settings-tabs" data-tabs="tabs" id="speedtest-settings-tabs">
+                <li class="active"><a data-toggle="tab" href="#speedtest-settings-general">{{ lang._('General') }}</a></li>
+                <li><a data-toggle="tab" href="#speedtest-settings-providers">{{ lang._('Providers') }}</a></li>
+                <li><a data-toggle="tab" href="#speedtest-settings-targets">{{ lang._('Targets') }}</a></li>
+                <li><a data-toggle="tab" href="#speedtest-settings-automation">{{ lang._('Automation') }}</a></li>
+                <li><a data-toggle="tab" href="#speedtest-settings-about">{{ lang._('About') }}</a></li>
+            </ul>
+            <div class="tab-content opn-settings-content">
+        <div class="tab-pane fade" id="speedtest-settings-automation">
             <div class="alert alert-warning">
                 {{ lang._('Scheduled measurements and automatic shaping are disabled independently and are both off by default. Enable shaping only after reviewing the selected WAN interface and existing traffic-shaper rules. Speedtest traffic itself is excluded from rules created here.') }}
             </div>
@@ -1084,7 +1097,7 @@
             </div>
         </div>
 
-        <div class="tab-pane fade" id="speedtest-settings">
+        <div class="tab-pane fade in active" id="speedtest-settings-general">
             <h2>{{ lang._('Run a specific test') }}</h2>
             <p class="help-block">
                 {{ lang._('Choose a network or target for one run. This does not change automatic settings.') }}
@@ -1149,7 +1162,9 @@
                     </button>
                 </div>
             </div>
+        </div>
 
+        <div class="tab-pane fade" id="speedtest-settings-providers">
             <h2>{{ lang._('Provider settings') }}</h2>
             <div class="content-box opn-provider-settings">
                 <section id="speedtest-provider-settings-cloudflare" data-provider-settings="cloudflare">
@@ -1208,19 +1223,40 @@
                     </button>
                 </section>
             </div>
+        </div>
 
-            <div class="opn-schedule-strip">
-                <div>
-                    <strong>{{ lang._('Scheduled measurements') }}</strong>
-                    <div class="help-block">
-                        {{ lang._('Configure the built-in interval schedule and the following shaper update together.') }}
-                    </div>
-                    <code>configctl speedtest scheduled</code>
-                </div>
-                <button class="btn btn-default" id="openAutomationAct" type="button">
-                    <i class="fa fa-clock-o" aria-hidden="true"></i> {{ lang._('Automation') }}
+        <div class="tab-pane fade" id="speedtest-settings-targets">
+            <h2>{{ lang._('Global target catalog') }}</h2>
+            <div class="alert alert-info">
+                {{ lang._("The package ships provider adapters, not a bundled volatile server snapshot. Public targets are refreshed from each enabled provider at runtime and cached locally; this preserves stable inclusion choices without waiting for a plugin release.") }}
+            </div>
+            <div class="alert alert-warning" id="speedtest-refresh-status" style="display:none"></div>
+            <div class="opn-catalog-actions">
+                <p class="help-block opn-catalog-policy">
+                    {{ lang._('Disabled providers remain in the managed catalog for future use, but their targets are removed from automatic/manual run selection until the provider is enabled again.') }}
+                </p>
+                <button class="btn btn-default" id="refreshServersAct" type="button">
+                    <b>{{ lang._('Check provider catalog updates') }}</b>
+                    <i id="refreshServersAct_progress"></i>
                 </button>
             </div>
+            <div class="content-box">
+                <h3>{{ lang._('Public targets') }}</h3>
+                <p class="help-block">
+                    {{ lang._('Provider-managed targets. Refresh updates availability and metadata only; inclusion choices are preserved.') }}
+                </p>
+                {{ partial('layout_partials/base_bootgrid_table', publicServerGrid) }}
+            </div>
+            <div class="content-box">
+                <h3>{{ lang._('Custom targets') }}</h3>
+                <p class="help-block">
+                    {{ lang._('Operator-managed targets. These can be added, edited, deleted, enabled, or disabled.') }}
+                </p>
+                {{ partial('layout_partials/base_bootgrid_table', serverGrid) }}
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="speedtest-settings-about">
             <div class="content-box" style="padding-bottom:1.5rem">
                 <div class="col-md-12 __mt">
                     <details>
@@ -1255,36 +1291,6 @@ configctl speedtest serverlist</pre>
                     </details>
                 </div>
             </div>
-
-            <h2>{{ lang._('Global target catalog') }}</h2>
-            <div class="alert alert-info">
-                {{ lang._("The package ships provider adapters, not a bundled volatile server snapshot. Public targets are refreshed from each enabled provider at runtime and cached locally; this preserves stable inclusion choices without waiting for a plugin release.") }}
-            </div>
-            <div class="alert alert-warning" id="speedtest-refresh-status" style="display:none"></div>
-            <div class="opn-catalog-actions">
-                <p class="help-block opn-catalog-policy">
-                    {{ lang._('Disabled providers remain in the managed catalog for future use, but their targets are removed from automatic/manual run selection until the provider is enabled again.') }}
-                </p>
-                <button class="btn btn-default" id="refreshServersAct" type="button">
-                    <b>{{ lang._('Check provider catalog updates') }}</b>
-                    <i id="refreshServersAct_progress"></i>
-                </button>
-            </div>
-            <div class="content-box">
-                <h3>{{ lang._('Public targets') }}</h3>
-                <p class="help-block">
-                    {{ lang._('Provider-managed targets. Refresh updates availability and metadata only; inclusion choices are preserved.') }}
-                </p>
-                {{ partial('layout_partials/base_bootgrid_table', publicServerGrid) }}
-            </div>
-            <div class="content-box">
-                <h3>{{ lang._('Custom targets') }}</h3>
-                <p class="help-block">
-                    {{ lang._('Operator-managed targets. These can be added, edited, deleted, enabled, or disabled.') }}
-                </p>
-                {{ partial('layout_partials/base_bootgrid_table', serverGrid) }}
-            </div>
-
             <h2>{{ lang._('About Speedtest') }}</h2>
             <div class="content-box" style="padding:1rem">
                 <p>
@@ -1326,6 +1332,8 @@ configctl speedtest serverlist</pre>
             </div>
         </div>
     </div>
+</div>
+</div>
 </div>
 
 {{ partial("layout_partials/base_dialog", [
@@ -2975,17 +2983,20 @@ configctl speedtest serverlist</pre>
         $('#speedtest-tabs a[data-toggle="tab"]').on('shown.bs.tab', function(event) {
             const target = $(event.target).attr('href');
             if (target === '#speedtest-settings') {
-                $("#{{publicServerGrid['table_id']}}").bootgrid("reload");
-                $("#{{serverGrid['table_id']}}").bootgrid("reload");
+                $('#speedtest-settings-tabs li.active a').trigger('shown.bs.tab');
             } else if (target === '#speedtest-results-history') {
                 speedtestResultsReload();
-            } else if (target === '#speedtest-automation') {
+            }
+        });
+        $('#speedtest-settings-tabs a[data-toggle="tab"]').on('shown.bs.tab', function(event) {
+            const target = $(event.target).attr('href');
+            if (target === '#speedtest-settings-targets') {
+                $("#{{publicServerGrid['table_id']}}").bootgrid("reload");
+                $("#{{serverGrid['table_id']}}").bootgrid("reload");
+            } else if (target === '#speedtest-settings-automation') {
                 speedtestShaperMssReload();
                 speedtestShaperHistoryReload();
             }
-        });
-        $('#openAutomationAct').click(function() {
-            $('#speedtest-tabs a[href="#speedtest-automation"]').tab('show');
         });
         $('#speedtest-results-search').on('input', function() {
             speedtestRenderResults($(this).val());
@@ -2993,6 +3004,7 @@ configctl speedtest serverlist</pre>
         $(document).on('click', '[data-speedtest-settings-provider]', function() {
             const provider = $(this).data('speedtest-settings-provider');
             $('#speedtest-tabs a[href="#speedtest-settings"]').tab('show');
+            $('#speedtest-settings-tabs a[href="#speedtest-settings-providers"]').tab('show');
             const section = $('[data-provider-settings="' + provider + '"]');
             if (section.length) {
                 setTimeout(function() {

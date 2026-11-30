@@ -295,6 +295,8 @@ class InterfaceRenderingTests(unittest.TestCase):
         self.assertIn("speedtest-provider-overview-body", view)
         self.assertIn("speedtest-provider-settings-cloudflare", view)
         self.assertIn("frm_speedtest_provider_ndt7", view)
+        self.assertIn('href="#speedtest-settings-automation"', view)
+        self.assertNotIn('href="#speedtest-automation"', view)
         self.assertIn("opn-phase-track", view)
         self.assertNotIn("PLUGIN_DEPENDS", makefile)
         installer = (
