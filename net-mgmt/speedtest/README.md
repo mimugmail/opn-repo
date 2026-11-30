@@ -17,7 +17,10 @@ not removed.
 - **Results** shows recent throughput and averages, lists saved measurements,
   supports text filtering, and exposes provider-supplied client, ISP, network,
   target, selection, and geo data. For Adaptive runs, **View** opens the same
-  selection evidence shown in the live result.
+  selection evidence shown in the live result. Expand **Target checks by
+  provider** for an alphabetical list of providers and their servers, with
+  links to provider sites and known web endpoints. Older records can use a
+  matched endpoint from the current catalog, labeled as such.
 - **Advanced** can run a one-off test against a chosen network or target,
   configure automatic selection, manage providers and their prerequisites,
   and open the OPNsense scheduler. It links to each provider's data policy and

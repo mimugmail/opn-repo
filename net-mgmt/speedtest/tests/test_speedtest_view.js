@@ -17,36 +17,57 @@ function openView(reducedMotion = false) {
     const requests = new Map();
     const frames = new Map();
     let frameId = 0;
+    const makeNode = (tag) => {
+        const node = {
+            tag,
+            attrs: {},
+            value: '',
+            children: [],
+            text(value) {
+                if (value === undefined) {
+                    return this.value;
+                }
+                this.value = String(value);
+                return this;
+            },
+            append(...children) {
+                this.children.push(...children);
+                return this;
+            },
+            attr(name, value) {
+                if (typeof name === 'object') {
+                    Object.assign(this.attrs, name);
+                } else {
+                    this.attrs[name] = value;
+                }
+                return this;
+            },
+            empty() {
+                this.children = [];
+                return this;
+            },
+            hasClass: () => false
+        };
+        for (const method of [
+            'hide', 'show', 'toggle', 'prop', 'css', 'removeClass', 'toggleClass',
+            'addClass', 'each', 'ready'
+        ]) {
+            node[method] = () => node;
+        }
+        return node;
+    };
     const $ = (selector) => {
+        if (typeof selector === 'string' && selector.startsWith('<')) {
+            return makeNode(selector.slice(1, -1));
+        }
         if (!nodes.has(selector)) {
-            const node = {
-                value: '',
-                children: [],
-                text(value) {
-                    if (value === undefined) {
-                        return this.value;
-                    }
-                    this.value = String(value);
-                    return this;
-                },
-                append(...children) {
-                    this.children.push(...children);
-                    return this;
-                },
-                hasClass: () => false
-            };
-            for (const method of [
-                'hide', 'show', 'toggle', 'attr', 'prop', 'css', 'removeClass', 'toggleClass',
-                'addClass', 'empty', 'each', 'ready'
-            ]) {
-                node[method] = () => node;
-            }
-            nodes.set(selector, node);
+            nodes.set(selector, makeNode());
         }
         return nodes.get(selector);
     };
     const context = vm.createContext({
         $,
+        URL,
         document: {
             createElementNS(_namespace, tag) {
                 return {
@@ -153,4 +174,58 @@ test('the latency chart plots the selected target and one recorded comparison', 
     assert.equal(coordinates[0][1], coordinates[2][1]);
     assert.ok(coordinates[1][1] < coordinates[0][1]);
     assert.equal(point.attrs.cy, coordinates[1][1]);
+});
+
+test('target checks are grouped by provider and sorted by name without changing the rank order', () => {
+    const view = openView();
+    const result = view.run(`
+        speedtestProviders = [
+            {id:'ookla', label:'Speedtest.net', website:'https://www.speedtest.net/'},
+            {id:'cloudflare', label:'Cloudflare', website:'https://speed.cloudflare.com/'}
+        ];
+        const checks = [
+            {provider:'ookla', server:'Zionsville', serverId:'123', selectionScore:0.1},
+            {provider:'cloudflare', server:'Automatic edge', serverUrl:'https://speed.cloudflare.com'},
+            {provider:'ookla', server:'Atlanta', serverId:'456', error:'HTTP timeout'}
+        ];
+        const groups = speedtestProbeBullets(checks, checks[0], true);
+        ({groups, firstRanked:checks[0].server});
+    `);
+    const [cloudflare, ookla] = result.groups.children;
+    const [provider, list] = cloudflare.children;
+    assert.equal(provider.children[0].attrs.href, 'https://speed.cloudflare.com/');
+    assert.equal(list.tag, 'ul');
+    const targetLink = list.children[0].children[0].children[0];
+    assert.equal(targetLink.attrs.href, 'https://speed.cloudflare.com/');
+    assert.equal(targetLink.attrs.rel, 'noopener noreferrer');
+    assert.deepEqual(ookla.children[1].children.map(item => item.children[0].children[0].value), ['Atlanta', 'Zionsville']);
+    assert.equal(ookla.children[1].children[0].children[0].children[0].tag, 'span');
+    assert.match(ookla.children[1].children[0].children.at(-1).value, /HTTP timeout/);
+    assert.equal(result.firstRanked, 'Zionsville');
+});
+
+test('archive links prefer the recorded endpoint and reject unsafe destinations', () => {
+    const view = openView();
+    const result = view.run(`
+        speedtestServers = [{
+            provider:'librespeed', uuid:'one', serverId:'14', selectionName:'Example',
+            baseUrl:'https://current.example.test/backend'
+        }];
+        const saved = {provider:'librespeed', serverUuid:'one', serverId:'14', server:'Example'};
+        ({
+            original: speedtestTargetLink({...saved, serverUrl:'https://original.example.test/backend'}),
+            current: speedtestTargetLink(saved),
+            mismatch: speedtestTargetLink({...saved, serverUuid:'other'}).url,
+            rejected: [
+                'javascript:alert(1)', 'https://user:pass@example.test/',
+                'https://example.test/?access_token=token', '//example.test/', 'speed.example.test:8080'
+            ].map(speedtestWebUrl)
+        });
+    `);
+    assert.equal(result.original.url, 'https://original.example.test/backend');
+    assert.equal(result.original.current, false);
+    assert.equal(result.current.url, 'https://current.example.test/backend');
+    assert.equal(result.current.current, true);
+    assert.equal(result.mismatch, '');
+    assert.ok(Array.from(result.rejected).every(value => value === ''));
 });

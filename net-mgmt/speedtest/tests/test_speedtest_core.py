@@ -1701,6 +1701,10 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(saved["latency"], 20)
         self.assertEqual(saved["probes"][0]["latencySamples"], [4, 5, 6])
         self.assertEqual(saved["probes"][0]["sampleCount"], 3)
+        endpoints = {probe["provider"]: probe.get("serverUrl") for probe in saved["probes"]}
+        self.assertEqual(endpoints["librespeed"], "https://speed.example.test")
+        self.assertEqual(endpoints["cloudflare"], "https://speed.cloudflare.com")
+        self.assertIsNone(endpoints["ookla"])
         self.assertTrue(saved["fallbackErrors"])
 
     def test_legacy_numeric_ookla_selection_does_not_discover_servers(self):

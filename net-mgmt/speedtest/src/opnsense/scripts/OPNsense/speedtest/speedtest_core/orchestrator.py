@@ -630,6 +630,9 @@ class SpeedtestOrchestrator:
         traces_left = 1 + MAX_TRANSFER_RETRIES
         for probe in probes:
             row = probe.as_dict()
+            endpoint = normalize_http_url(probe.server.base_url)
+            if endpoint:
+                row["serverUrl"] = endpoint
             if self.settings.selection_mode == "adaptive" and probe.succeeded and traces_left:
                 row["latencySamples"] = [round(sample, 2) for sample in probe.samples]
                 traces_left -= 1

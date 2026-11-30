@@ -492,8 +492,29 @@
     .opn-probe-legend li + li::before {
         border-top: 2px dashed currentColor;
     }
-    .opn-probe-table {
-        margin: 0.55rem 0 0;
+    .opn-selection-evidence a {
+        text-decoration: underline;
+        overflow-wrap: anywhere;
+    }
+    .opn-probe-group {
+        max-width: 76rem;
+        margin-top: 1rem;
+    }
+    .opn-probe-group h5 {
+        margin: 0 0 0.5rem;
+        font-size: 1.4rem;
+        font-weight: 600;
+    }
+    .opn-probe-group ul {
+        padding-inline-start: 1.9rem;
+        margin-bottom: 0;
+        list-style: disc;
+    }
+    .opn-probe-group li + li {
+        margin-top: 0.65rem;
+    }
+    .opn-probe-meta {
+        overflow-wrap: anywhere;
         font-variant-numeric: tabular-nums;
     }
     .opn-result-client-meta {
@@ -1587,20 +1608,21 @@ configctl speedtest serverlist</pre>
         const selection = details.selection || {};
         const samples = details.samples || [];
         const fields = [];
-        const addField = function(label, value) {
+        const addField = function(label, value, url) {
             if (value === null || value === undefined || value === "") {
                 return;
             }
             fields.push(
                 $('<dt>').text(label),
-                $('<dd>').text(String(value))
+                $('<dd>').append(speedtestReference(value, url))
             );
         };
         addField("{{ lang._('Date') }}", row[0]);
-        addField("{{ lang._('Network') }}", speedtestProviderName(row[9]));
+        addField("{{ lang._('Network') }}", speedtestProviderName(row[9]), speedtestProviderSite(row[9]));
         addField(
             "{{ lang._('Target') }}",
-            speedtestResultTarget(row, details)
+            speedtestResultTarget(row, details),
+            speedtestRecordedTargetUrl(selection, server)
         );
         addField("{{ lang._('External IP') }}", client.ip || row[1]);
         addField("{{ lang._('Location') }}", speedtestClientLocation(client));
@@ -1654,7 +1676,7 @@ configctl speedtest serverlist</pre>
                 ? "{{ lang._('Captured transfer activity for this measurement') }}"
                 : "{{ lang._('This source reported final totals only; no intermediate samples were available.') }}"
         );
-        speedtestRenderSelectionEvidence('#speedtest-history-evidence', selection);
+        speedtestRenderSelectionEvidence('#speedtest-history-evidence', selection, server);
         $('#speedtest-result-inspector').show();
     }
 
@@ -2261,9 +2283,85 @@ configctl speedtest serverlist</pre>
         return "{{ lang._('The most responsive target was selected automatically') }}";
     }
 
+    function speedtestEvidenceProvider(target) {
+        return target.providerLabel || speedtestProviderName(target.provider) ||
+            "{{ lang._('Unknown provider') }}";
+    }
+
     function speedtestEvidenceTarget(target) {
-        const provider = target.providerLabel || speedtestProviderName(target.provider);
+        const provider = speedtestEvidenceProvider(target);
         return [provider, target.server || target.serverId].filter(Boolean).join(" \u2014 ");
+    }
+
+    function speedtestWebUrl(value) {
+        if (typeof value !== 'string' || !/^https?:\/\/[^/?#]+/i.test(value) ||
+            /[\s\\\x00-\x1f\x7f?#]/.test(value)) {
+            return '';
+        }
+        try {
+            const url = new URL(value);
+            return !url.username && !url.password ? url.href : '';
+        } catch (error) {
+            return '';
+        }
+    }
+
+    function speedtestProviderSite(provider) {
+        const info = speedtestProviders.find(item => item.id === provider);
+        return speedtestWebUrl(info?.profile?.website || info?.website);
+    }
+
+    function speedtestReference(label, url) {
+        return url
+            ? $('<a>').attr({href: url, target: '_blank', rel: 'noopener noreferrer', title: url}).text(label)
+            : $('<span>').text(label);
+    }
+
+    function speedtestTargetName(probe) {
+        return probe.server || probe.serverId || "{{ lang._('Unnamed target') }}";
+    }
+
+    function speedtestRecordedTargetUrl(probe, measuredServer) {
+        return [probe.serverUrl, measuredServer?.baseUrl, measuredServer?.url, probe.server, probe.serverId]
+            .map(speedtestWebUrl).find(Boolean) || '';
+    }
+
+    function speedtestTargetLink(probe, measuredServer) {
+        const recorded = speedtestRecordedTargetUrl(probe, measuredServer);
+        if (recorded) {
+            return {url: recorded, current: false};
+        }
+        if (!probe.serverUuid && !probe.serverId) {
+            return {url: '', current: false};
+        }
+        const matches = speedtestServers.filter(server => (
+            server.provider === probe.provider &&
+            (probe.serverUuid && server.uuid
+                ? probe.serverUuid === server.uuid
+                : probe.serverId && String(probe.serverId) === String(server.serverId)) &&
+            (!probe.server || probe.server === server.selectionName)
+        ));
+        const current = matches.length === 1 ? speedtestWebUrl(matches[0].baseUrl) : '';
+        return {url: current, current: Boolean(current)};
+    }
+
+    function speedtestGroupProbes(probes) {
+        const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+        const groups = new Map();
+        probes.forEach(function(probe) {
+            if (!groups.has(probe.provider)) {
+                groups.set(probe.provider, {
+                    provider: probe.provider, label: speedtestEvidenceProvider(probe), probes: []
+                });
+            }
+            groups.get(probe.provider).probes.push(probe);
+        });
+        const ordered = [...groups.values()].sort((a, b) => collator.compare(a.label, b.label));
+        ordered.forEach(group => group.probes.sort((a, b) =>
+            collator.compare(speedtestTargetName(a), speedtestTargetName(b)) ||
+            collator.compare(a.serverId || '', b.serverId || '')
+        ));
+        return ordered;
     }
 
     function speedtestSelectedProbe(probe, selection) {
@@ -2333,7 +2431,59 @@ configctl speedtest serverlist</pre>
         );
     }
 
-    function speedtestRenderSelectionEvidence(selector, selection) {
+    function speedtestProbeBullets(probes, selected, adaptive, measuredServer) {
+        const groups = $('<div>');
+        speedtestGroupProbes(probes).forEach(function(group) {
+            const list = $('<ul>');
+            group.probes.forEach(function(probe) {
+                const used = probe === selected;
+                const endpoint = speedtestTargetLink(probe, used ? measuredServer : undefined);
+                const item = $('<li>').append(
+                    $('<strong>').append(speedtestReference(speedtestTargetName(probe), endpoint.url))
+                );
+                if (used) {
+                    item.append(" ", $('<span>').addClass('label label-success').text("{{ lang._('Used') }}"));
+                }
+                if (endpoint.current) {
+                    item.append(" ", $('<small>').text("{{ lang._('(current catalog link)') }}"));
+                }
+                const facts = [];
+                if (probe.error) {
+                    facts.push("{{ lang._('Probe unavailable:') }} " + probe.error);
+                } else {
+                    if (speedtestHasReading(probe.latency)) {
+                        facts.push("{{ lang._('Median latency:') }} " + speedtestEvidenceNumber(probe.latency, 2, " ms"));
+                    }
+                    if (speedtestHasReading(probe.jitter)) {
+                        facts.push("{{ lang._('Jitter:') }} " + speedtestEvidenceNumber(probe.jitter, 2, " ms"));
+                    }
+                    if (probe.sampleCount > 0) {
+                        facts.push("{{ lang._('Samples:') }} " + probe.sampleCount);
+                    }
+                    const factors = probe.selectionFactors || {};
+                    if (adaptive && factors.historyRuns > 0) {
+                        facts.push("{{ lang._('Recent throughput:') }} " +
+                            speedtestEvidenceNumber(factors.historyThroughputMbps, 2, " Mbps") +
+                            " (" + factors.historyRuns + " {{ lang._('runs') }})");
+                    }
+                    if (adaptive && speedtestHasReading(probe.selectionScore)) {
+                        facts.push("{{ lang._('Score:') }} " + speedtestEvidenceNumber(probe.selectionScore, 4));
+                    }
+                }
+                item.append($('<div>').addClass('opn-probe-meta').text(
+                    facts.join(" \u2022 ") || "{{ lang._('No probe measurements available.') }}"
+                ));
+                list.append(item);
+            });
+            groups.append($('<section>').addClass('opn-probe-group').append(
+                $('<h5>').append(speedtestReference(group.label, speedtestProviderSite(group.provider))),
+                list
+            ));
+        });
+        return groups;
+    }
+
+    function speedtestRenderSelectionEvidence(selector, selection, measuredServer) {
         const section = $(selector).empty().hide();
         const probes = Array.isArray(selection.probes) ? selection.probes : [];
         if (!probes.length) {
@@ -2346,9 +2496,12 @@ configctl speedtest serverlist</pre>
         section.append($('<h4>').text(adaptive
             ? "{{ lang._('Adaptive target selection') }}"
             : "{{ lang._('Target checks') }}"));
+        const target = selected || selection;
         section.append($('<p>').append(
             $('<strong>').text("{{ lang._('Used for this test:') }} "),
-            document.createTextNode(speedtestEvidenceTarget(selected || selection))
+            speedtestReference(speedtestEvidenceProvider(target), speedtestProviderSite(target.provider)),
+            " \u2014 ",
+            speedtestReference(speedtestTargetName(target), speedtestRecordedTargetUrl(target, measuredServer))
         ));
         if (adaptive && selected && speedtestHasReading(selected.latency)) {
             section.append($('<p>').text(
@@ -2389,50 +2542,9 @@ configctl speedtest serverlist</pre>
                 section.append(plot);
             }
         }
-        const columns = [
-            "{{ lang._('Network and target') }}",
-            "{{ lang._('Median latency') }}",
-            "{{ lang._('Jitter') }}",
-            "{{ lang._('Probes') }}"
-        ];
-        if (adaptive) {
-            columns.push("{{ lang._('Recent throughput') }}", "{{ lang._('Score') }}");
-        }
-        const head = $('<tr>');
-        columns.forEach(label => head.append($('<th>').attr('scope', 'col').text(label)));
-        const body = $('<tbody>');
-        probes.forEach(function(probe) {
-            const row = $('<tr>');
-            const label = speedtestEvidenceTarget(probe) +
-                (probe === selected ? " \u2014 {{ lang._('Used') }}" : "");
-            row.append($('<th>').attr('scope', 'row').text(label));
-            if (probe.error) {
-                row.append($('<td>').attr('colspan', columns.length - 1).text(probe.error));
-            } else {
-                row.append(
-                    $('<td>').text(speedtestEvidenceNumber(probe.latency, 2, " ms")),
-                    $('<td>').text(speedtestEvidenceNumber(probe.jitter, 2, " ms")),
-                    $('<td>').text(probe.sampleCount ?? "\u2014")
-                );
-                if (adaptive) {
-                    const factors = probe.selectionFactors || {};
-                    row.append(
-                        $('<td>').text(factors.historyRuns
-                            ? speedtestEvidenceNumber(factors.historyThroughputMbps, 2, " Mbps") +
-                                " (" + factors.historyRuns + " {{ lang._('runs') }})"
-                            : "\u2014"),
-                        $('<td>').text(speedtestEvidenceNumber(probe.selectionScore, 4))
-                    );
-                }
-            }
-            body.append(row);
-        });
         section.append($('<details>').append(
-            $('<summary>').text("{{ lang._('All target checks') }} (" + probes.length + ")"),
-            $('<div>').addClass('table-responsive').append(
-                $('<table>').addClass('table table-condensed opn-probe-table')
-                    .append($('<thead>').append(head), body)
-            )
+            $('<summary>').text("{{ lang._('Target checks by provider') }} (" + probes.length + ")"),
+            speedtestProbeBullets(probes, selected, adaptive, measuredServer)
         )).show();
     }
 
@@ -2488,7 +2600,7 @@ configctl speedtest serverlist</pre>
         }
         const selection = result.selection || {};
         $('#result_selection').text(speedtestSelectionLabel(selection));
-        speedtestRenderSelectionEvidence('#speedtest-run-evidence', selection);
+        speedtestRenderSelectionEvidence('#speedtest-run-evidence', selection, result.serverDetails);
         const warnings = result.warnings || [];
         $('#result_warnings_row,#result_warnings').toggle(warnings.length > 0);
         $('#result_warnings').text(warnings.join(" \u2022 "));
