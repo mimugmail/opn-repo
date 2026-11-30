@@ -1335,6 +1335,15 @@ class FakeAdapter:
 
 
 class SelectionTests(unittest.TestCase):
+    def setUp(self):
+        history = mock.patch.object(
+            SpeedtestOrchestrator,
+            "_history_snapshot",
+            return_value=({}, {}, ""),
+        )
+        history.start()
+        self.addCleanup(history.stop)
+
     def configured_settings(self):
         return Settings(
             providers={
