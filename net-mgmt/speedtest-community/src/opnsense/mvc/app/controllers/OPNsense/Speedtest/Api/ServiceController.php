@@ -42,6 +42,9 @@ class ServiceController extends ApiControllerBase
 
     public function runAction($provider = null, $server = null)
     {
+        if (!$this->request->isPost()) {
+            return $this->postRequired();
+        }
         if ($provider === null) {
             return (new Backend())->configdpRun(
                 'speedtest run-provider',
@@ -78,6 +81,13 @@ class ServiceController extends ApiControllerBase
         return preg_match('/^[a-z][a-z0-9_-]{0,31}$/', $provider) === 1;
     }
 
+    private function postRequired(): array
+    {
+        $this->response->setStatusCode(405);
+        $this->response->setHeader('Allow', 'POST');
+        return ['error' => gettext('A POST request is required')];
+    }
+
     public function showstatAction()
     {
         return (new Backend())->configdRun('speedtest showstat');
@@ -109,21 +119,30 @@ class ServiceController extends ApiControllerBase
 
     public function deletelogAction()
     {
+        if (!$this->request->isPost()) {
+            return $this->postRequired();
+        }
         return (new Backend())->configdRun('speedtest deletelog');
     }
 
     public function installhttpAction()
     {
-        return (new Backend())->configdRun('speedtest install-socket', false, 300);
+        return $this->installsocketAction();
     }
 
     public function installsocketAction()
     {
+        if (!$this->request->isPost()) {
+            return $this->postRequired();
+        }
         return (new Backend())->configdRun('speedtest install-socket', false, 300);
     }
 
     public function installproviderAction($provider)
     {
+        if (!$this->request->isPost()) {
+            return $this->postRequired();
+        }
         $provider = strtolower(trim((string)$provider));
         $dependency = $this->providerDependency($provider);
         if ($dependency === null || empty($dependency['installRequired'])) {
@@ -139,6 +158,9 @@ class ServiceController extends ApiControllerBase
 
     public function removeproviderAction($provider)
     {
+        if (!$this->request->isPost()) {
+            return $this->postRequired();
+        }
         $provider = strtolower(trim((string)$provider));
         $dependency = $this->providerDependency($provider);
         if ($dependency === null || empty($dependency['removeAllowed'])) {

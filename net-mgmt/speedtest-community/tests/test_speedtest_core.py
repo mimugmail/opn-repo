@@ -14,6 +14,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 
@@ -22,8 +23,9 @@ SCRIPT_ROOT = PLUGIN_ROOT / "src/opnsense/scripts/OPNsense/speedtest"
 sys.path.insert(0, str(SCRIPT_ROOT))
 
 import speedtest_core.history as history  # noqa: E402
+import speedtest_core.http as speedtest_http  # noqa: E402
 from speedtest_core.config import Settings, load_settings, normalize_http_url  # noqa: E402
-from speedtest_core.errors import ProviderUnavailableError  # noqa: E402
+from speedtest_core.errors import ProviderUnavailableError, SpeedtestError  # noqa: E402
 from speedtest_core.history import FIELDS, append_result, clear_history, read_log  # noqa: E402
 from speedtest_core.models import PROVIDER_LABELS, ProbeResult, Server, SpeedResult  # noqa: E402
 from speedtest_core.network import measurement_route  # noqa: E402
@@ -699,6 +701,40 @@ class ProviderParsingTests(unittest.TestCase):
             self.assertEqual(result["uuid"], f"{direction}-uuid")
             progress.sample.assert_called()
 
+    def test_ndt7_upload_reaches_line_rate_while_server_is_quiet(self):
+        elapsed = 0.0
+        connection = mock.Mock()
+        connection.pending.return_value = 0
+        connection.receive.side_effect = WebSocketClosed
+
+        def send(payload):
+            nonlocal elapsed
+            elapsed += len(payload) * 8 / 200_000_000
+
+        def poll(readable, _writable, _exceptional, timeout):
+            nonlocal elapsed
+            if elapsed >= 1.5:
+                return readable, [], []
+            elapsed += timeout
+            return [], [], []
+
+        connection.send_binary.side_effect = send
+        adapter = Ndt7Adapter()
+        server = Server(provider="ndt7", name="M-Lab", host="ndt.example.test")
+        with mock.patch.object(
+            adapter, "_service_url", return_value="wss://ndt.example.test/upload"
+        ), mock.patch(
+            "speedtest_core.providers.ndt7.WebSocket.connect", return_value=connection
+        ), mock.patch(
+            "speedtest_core.providers.ndt7.select", SimpleNamespace(select=poll)
+        ), mock.patch(
+            "speedtest_core.providers.ndt7.time", SimpleNamespace(monotonic=lambda: elapsed)
+        ):
+            result = adapter._run_direction(server, Settings(ndt7_consent=True), "upload")
+
+        self.assertAlmostEqual(result["mbps"], 200.0, delta=1.0)
+        connection.receive.assert_called_once()
+
     def test_measurement_route_reports_opnsense_egress(self):
         class UdpSocket:
             def __enter__(self):
@@ -884,6 +920,20 @@ class ProviderParsingTests(unittest.TestCase):
         self.assertEqual(result.latency_method, "tcp-connect")
         progress.sample.assert_any_call("download", 125.0, 1.0, 50.0)
         progress.sample.assert_any_call("upload", 25.0, 1.0, 50.0)
+
+    def test_iperf3_reports_streamed_error_messages(self):
+        adapter = Iperf3Adapter()
+        adapter._version = "3.21"
+        server = Server(provider="iperf3", name="Local", host="iperf.example.test")
+        message = "the server is busy running a test"
+        for data in (message, {"error": message}):
+            def stream(_arguments, _timeout, _engine, callback):
+                callback({"event": "error", "data": data})
+
+            with self.subTest(data=data), mock.patch(
+                "speedtest_core.providers.iperf3.stream_json_lines", side_effect=stream
+            ), self.assertRaisesRegex(ProviderUnavailableError, message):
+                adapter._run_direction(server, Settings(), "upload")
 
     def test_iperf3_reads_standard_json_result_shape(self):
         self.assertEqual(
@@ -1286,6 +1336,40 @@ class ProviderParsingTests(unittest.TestCase):
         self.assertIsNone(result.packet_loss)
         self.assertEqual(result.packet_loss_method, "")
         self.assertNotIn("packetLossProbe", result.network_metadata)
+
+
+class HttpTransferTests(unittest.TestCase):
+    def test_upload_completes_on_slow_links_and_ramps_up_on_fast_links(self):
+        for rate, overhead, minimum_rate in (
+            (0.08, 0.02, 0.072),
+            (150.0, 0.02, 105.0),
+            (150.0, 1.2, 3.0),
+        ):
+            with self.subTest(megabits_per_second=rate, request_overhead=overhead):
+                elapsed = 0.0
+                sizes = []
+
+                def upload(_url, timeout, data, method):
+                    nonlocal elapsed
+                    sizes.append(len(data))
+                    request_time = overhead + len(data) * 8 / (rate * 1_000_000)
+                    if request_time > timeout:
+                        elapsed += timeout
+                        raise TimeoutError("simulated POST timed out")
+                    elapsed += request_time
+                    return io.BytesIO(b"ok")
+
+                with mock.patch.object(
+                    speedtest_http, "time", SimpleNamespace(perf_counter=lambda: elapsed)
+                ), mock.patch.object(speedtest_http, "open_request", side_effect=upload):
+                    measured, warnings = speedtest_http.timed_upload(
+                        lambda _stream: "https://example.test/upload", 8, 1, 3
+                    )
+
+                self.assertEqual(warnings, [])
+                self.assertGreaterEqual(measured, minimum_rate)
+                self.assertLessEqual(measured, rate)
+                self.assertGreater(max(sizes), sizes[0])
 
 
 class FakeAdapter:
@@ -1824,6 +1908,76 @@ class HistoryTests(unittest.TestCase):
                 history.clear_history()
                 self.assertFalse(legacy.exists())
                 self.assertTrue(target.exists())
+
+    def test_legacy_import_keeps_concurrent_appends_and_never_exposes_partial_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "data/speedtest.csv"
+            legacy = Path(directory) / "legacy.csv"
+            with legacy.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(history.LEGACY_FIELDS)
+                writer.writerow([1764115200, "", "1", "Legacy", "", 100, 20, 5, ""])
+            copy = history.shutil.copyfileobj
+            interleave = True
+
+            def copy_with_concurrent_append(source, destination):
+                nonlocal interleave
+                if interleave:
+                    interleave = False
+                    destination.write(source.readline())
+                    destination.flush()
+                    self.assertFalse(target.exists())
+                    append_result(
+                        {"timestamp": "2026-11-30T00:00:00Z", "servername": "Concurrent"}
+                    )
+                copy(source, destination)
+
+            with mock.patch.object(history, "DEFAULT_HISTORY_PATH", str(target)), \
+                    mock.patch.object(history, "LEGACY_HISTORY_PATH", str(legacy)), \
+                    mock.patch.object(history, "history_path", return_value=str(target)), \
+                    mock.patch.object(history.shutil, "copyfileobj", side_effect=copy_with_concurrent_append):
+                rows = read_log()
+            self.assertEqual([row[3] for row in rows], ["Concurrent", "Legacy"])
+
+    def test_large_adaptive_evidence_survives_history_reads_and_appends(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
+            os.environ, {"OPNSENSE_SPEEDTEST_HISTORY": str(Path(directory) / "speedtest.csv")}
+        ):
+            probes = [
+                {
+                    "provider": provider,
+                    "serverId": str(index),
+                    "serverUrl": f"https://example.test/{index}/" + "path/" * 300,
+                    "latency": 10.25,
+                }
+                for provider in PROVIDER_LABELS
+                for index in range(100)
+            ]
+            append_result(
+                {
+                    "timestamp": "2026-11-30T00:00:00Z",
+                    "selection": {"mode": "adaptive", "probes": probes},
+                }
+            )
+            append_result({"timestamp": "2026-11-29T00:00:00Z"})
+            details = read_log()[0][13]
+            self.assertGreater(len(details), 128 * 1024)
+            self.assertEqual(json.loads(details)["selection"]["probes"], probes)
+            self.assertEqual(history.statistics_result()["samples"], 2)
+
+    def test_oversized_history_evidence_is_rejected_without_writing_a_bad_row(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
+            os.environ, {"OPNSENSE_SPEEDTEST_HISTORY": str(Path(directory) / "speedtest.csv")}
+        ):
+            append_result({"timestamp": "2026-11-29T00:00:00Z", "download": 100})
+            with self.assertRaisesRegex(SpeedtestError, "DetailsJson"):
+                append_result(
+                    {
+                        "timestamp": "2026-11-30T00:00:00Z",
+                        "warnings": ["x" * (8 * 1024 * 1024)],
+                    }
+                )
+            self.assertEqual([row[5] for row in read_log()], ["100"])
 
     def test_legacy_csv_is_migrated_without_losing_rows(self):
         with tempfile.TemporaryDirectory() as directory:

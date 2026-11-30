@@ -220,8 +220,11 @@ class Iperf3Adapter(ProviderAdapter):
             nonlocal final
             event_type = str(event.get("event", "")).lower()
             if event_type == "error":
+                detail = event.get("data")
+                if isinstance(detail, dict):
+                    detail = detail.get("error")
                 raise ProviderUnavailableError(
-                    str((event.get("data") or {}).get("error", "iperf3 reported an error"))
+                    str(detail or "iperf3 reported an error")
                 )
             if event_type == "end":
                 final = event.get("data") or {}

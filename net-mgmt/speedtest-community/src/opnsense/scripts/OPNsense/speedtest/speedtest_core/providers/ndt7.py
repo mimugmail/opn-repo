@@ -287,7 +287,7 @@ class Ndt7Adapter(ProviderAdapter):
                     client_bytes += len(payload)
                     readable = (
                         connection.pending() > 0
-                        or bool(select.select([connection], [], [], 0.002)[0])
+                        or bool(select.select([connection], [], [], 0)[0])
                     )
                 if readable:
                     opcode, frame = connection.receive()

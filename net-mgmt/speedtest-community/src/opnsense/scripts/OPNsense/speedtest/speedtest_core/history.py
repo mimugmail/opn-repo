@@ -7,12 +7,16 @@ import json
 import os
 import shutil
 import statistics
+import tempfile
 from datetime import datetime, timezone
-from typing import Dict, List
+from typing import Dict, List, TextIO
+
+from .errors import SpeedtestError
 
 
 DEFAULT_HISTORY_PATH = "/var/db/speedtest/speedtest.csv"
 LEGACY_HISTORY_PATH = "/usr/local/opnsense/scripts/OPNsense/speedtest/speedtest.csv"
+MAX_HISTORY_FIELD_CHARS = 8 * 1024 * 1024
 LEGACY_FIELDS = [
     "Timestamp",
     "ClientIp",
@@ -42,12 +46,23 @@ def history_path() -> str:
 def _migrate_legacy_history(path: str) -> None:
     if path != DEFAULT_HISTORY_PATH or os.path.isfile(path) or not os.path.isfile(LEGACY_HISTORY_PATH):
         return
-    try:
-        with open(LEGACY_HISTORY_PATH, "rb") as source, open(path, "xb") as destination:
-            shutil.copyfileobj(source, destination)
-        os.chmod(path, 0o640)
-    except FileExistsError:
-        pass
+    with open(LEGACY_HISTORY_PATH, "rb") as source, tempfile.NamedTemporaryFile(
+        dir=os.path.dirname(path), prefix=".speedtest-history-"
+    ) as destination:
+        shutil.copyfileobj(source, destination)
+        destination.flush()
+        os.fchmod(destination.fileno(), 0o640)
+        os.fsync(destination.fileno())
+        try:
+            os.link(destination.name, path)
+        except FileExistsError:
+            # Another process already initialized history; keep its version.
+            pass
+
+
+def _read_rows(stream: TextIO) -> List[List[str]]:
+    csv.field_size_limit(MAX_HISTORY_FIELD_CHARS)
+    return list(csv.reader(stream))
 
 
 def _read_unlocked() -> List[List[str]]:
@@ -56,10 +71,7 @@ def _read_unlocked() -> List[List[str]]:
         return []
     with open(path, "r", encoding="utf-8", newline="") as stream:
         fcntl.flock(stream.fileno(), fcntl.LOCK_SH)
-        reader = csv.reader(stream)
-        rows = list(reader)
-        fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
-    return rows
+        return _read_rows(stream)
 
 
 def ensure_history() -> None:
@@ -71,7 +83,7 @@ def ensure_history() -> None:
     with open(path, "a+", encoding="utf-8", newline="") as stream:
         fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
         stream.seek(0)
-        rows = list(csv.reader(stream))
+        rows = _read_rows(stream)
         if not rows:
             csv.writer(stream).writerow(FIELDS)
         elif rows[0] != FIELDS:
@@ -84,11 +96,9 @@ def ensure_history() -> None:
                     writer.writerow((row + [""] * len(FIELDS))[: len(FIELDS)])
             else:
                 raise ValueError("Unsupported speedtest CSV header")
-        fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 def append_result(result: Dict) -> None:
-    ensure_history()
     timestamp = result["timestamp"]
     parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
     if parsed.tzinfo is None:
@@ -127,10 +137,15 @@ def append_result(result: Dict) -> None:
         "" if result.get("packetLoss") is None else result.get("packetLoss"),
         result.get("packetLossMethod", ""),
     ]
+    for field, value in zip(FIELDS, row):
+        if len(str(value)) > MAX_HISTORY_FIELD_CHARS:
+            raise SpeedtestError(
+                f"Speedtest history field {field} exceeds {MAX_HISTORY_FIELD_CHARS} characters"
+            )
+    ensure_history()
     with open(history_path(), "a", encoding="utf-8", newline="") as stream:
         fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
         csv.writer(stream).writerow(row)
-        fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 def read_log(limit: int = 50) -> List[List]:

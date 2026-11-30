@@ -143,24 +143,34 @@ def timed_upload(
     byte_lock = threading.Lock()
     failures = []
     payload = os.urandom(1024 * 1024)
+    minimum_size = 8 * 1024
     last_sample = [0.0]
 
     def worker(stream_id: int) -> None:
         nonlocal total_bytes
+        size = minimum_size
         try:
             while time.perf_counter() < deadline:
-                remaining = max(0.1, deadline - time.perf_counter())
+                request_started = time.perf_counter()
+                remaining = max(0.1, deadline - request_started)
+                body = payload[:size]
                 with open_request(
                     url_factory(stream_id),
                     min(max(timeout, 8.0), max(8.0, remaining + 2)),
-                    data=payload,
+                    data=body,
                     method="POST",
                 ) as response:
                     response.read(4096)
                 now = time.perf_counter()
+                request_elapsed = max(now - request_started, 0.001)
+                # Aim for half the minimum socket timeout, leaving room for latency.
+                size = max(
+                    minimum_size,
+                    min(len(payload), int(len(body) * 4.0 / request_elapsed)),
+                )
                 report = None
                 with byte_lock:
-                    total_bytes += len(payload)
+                    total_bytes += len(body)
                     elapsed = max(now - started, 0.001)
                     if progress_callback and now - last_sample[0] >= 0.2:
                         last_sample[0] = now

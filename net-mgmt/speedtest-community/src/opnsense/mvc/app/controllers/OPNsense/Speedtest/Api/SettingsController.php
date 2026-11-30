@@ -112,6 +112,9 @@ class SettingsController extends ApiMutableModelControllerBase
 
     public function toggleProviderAction($provider, $enabled = null)
     {
+        if (!$this->request->isPost()) {
+            return ['error' => gettext('A POST request is required')];
+        }
         $provider = strtolower(trim((string)$provider));
         if (!$this->isProviderToken($provider)) {
             return ['error' => gettext('Invalid provider')];

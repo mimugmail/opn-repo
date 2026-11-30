@@ -334,7 +334,8 @@ configctl speedtest serverlist
 
 Use OPNsense [API authentication](https://docs.opnsense.org/development/api.html)
 with an account authorized for **Reporting: Speedtest**. That privilege grants
-access to test and settings actions as well as result reads.
+access to test and settings actions as well as result reads. Use `POST` to
+start a test, clear history, manage optional clients, or change settings and catalogs.
 
 | Path under `/api/speedtest/` | Purpose |
 | --- | --- |
@@ -360,6 +361,9 @@ engine and a `DetailsJson` object containing:
   protocol/byte/TLS details.
 - Packet loss is appended as a measured percentage plus method. It remains
   blank for providers that do not report packet loss.
+
+History fields support up to 8,388,608 characters (8 MiB for serialized
+evidence). Oversized results report a storage error without changing saved history.
 
 History combines local probe and route observations with metadata returned by
 the measurement provider. The plugin does not call a separate geolocation
