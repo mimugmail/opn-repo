@@ -1,19 +1,25 @@
 #!/bin/sh
 
+# shellcheck source=/dev/null
 . /etc/rc.subr
-name="nextdns"
-rcvar=nextdns_enable
-pidfile=/var/run/${name}.pid
 
-command=/usr/sbin/daemon
-command_args="-P ${pidfile} ${name} run &"
+# These service settings are read by rc.subr.
+# shellcheck disable=SC2034
+{
+    name="nextdns"
+    rcvar=nextdns_enable
+    pidfile=/var/run/${name}.pid
 
-stop_cmd="killall nextdns"
-status_cmd=nextdns_status
+    command=/usr/sbin/daemon
+    command_args="-P ${pidfile} ${name} run &"
+
+    stop_cmd="killall nextdns"
+    status_cmd=nextdns_status
+}
 
 load_rc_config nextdns
 
-: ${nextdns_enable="NO"}
+: "${nextdns_enable=NO}"
 
 nextdns_status()
 {
@@ -25,4 +31,4 @@ nextdns_status()
     fi
 }
 
-run_rc_command $1
+run_rc_command "$1"
