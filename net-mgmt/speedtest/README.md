@@ -52,30 +52,96 @@ not removed.
 
 - **Overview** starts an automatic test in one click. The three meters update
   from live readings, then show the final measurements. Open **Measurement
-  details** to inspect the timeline, target, route, and target checks.
-- **Results** shows recent throughput and averages, lists saved measurements,
-  supports text filtering, and exposes provider-supplied client, ISP, network,
-  target, selection, and geo data. For Adaptive runs, **View** opens the same
-  selection evidence shown in the live result. Expand **Target checks by
-  provider** for an alphabetical list of providers and their servers, with
-  links to provider sites and known web endpoints. Older records can use a
-  matched endpoint from the current catalog, labeled as such.
-- **Advanced** can run a one-off test against a chosen network or target,
-  configure automatic selection, manage providers and their prerequisites,
-  and open the OPNsense scheduler. It links to each provider's data policy and
-  terms and includes two separate target catalogs:
-  - **Public targets** are provider-managed, sanitized on refresh, and cannot
-    be edited or deleted. Operators can only include or exclude them. A target's
-    availability and inclusion preference are preserved separately, so a
-    temporarily missing target cannot silently become included again.
-  - **Custom targets** are operator-managed and retain normal add/edit/delete
-    controls after provider-specific validation. Base URLs are normalized to
-    HTTP(S) origin/path form and reject embedded credentials, query strings,
-    fragments, control characters, and backslashes; endpoint paths stay relative.
+  details** to see the transfer timeline, selected target, reported packet
+  loss, route lookup, and target checks. One measurement runs at a time.
+- **Results** charts the last 20 measurements and shows aggregate download,
+  upload, and latency statistics. It lists up to 5,000 results and lets you
+  filter by network, server, or other saved details. **Export CSV** downloads
+  the complete local history. **Clear history** deletes both the current
+  history and any remaining legacy CSV.
+- **Advanced** controls automatic selection, providers, target catalogs, and
+  scheduling. To run one test without changing your defaults, select
+  **Network source** and **Measurement target**, then click **Run with these
+  options**. Provider settings list capabilities and link to provider policies
+  and terms. **About Speedtest** shows the installed package, build hash, ABI,
+  architecture, and any separately supplied measurement clients.
+- Add the **Speedtest** widget to the OPNsense dashboard for the latest
+  measurement and average latency, download, and upload.
 
 Providers that expose only final totals show status and elapsed time until
 completion, without placeholder speeds. Motion follows the browser's
 reduced-motion preference.
+
+### Selection details and saved evidence
+
+In **Results**, click **View** on a row to see the completed measurements,
+transfer timeline, and the same selection evidence as the live view. For an
+Adaptive run, the explanation shows why the winning target ranked first and
+plots recorded latency probes for comparison. Attempts that failed during
+transfer are distinguished from the original ranking.
+
+Expand **Target checks by provider** for alphabetical provider and server lists.
+Each item shows measured latency, jitter, sample count, and any Adaptive score
+inputs that were recorded, or the probe error. Provider names link to their
+sites and eligible targets link to their HTTP(S) endpoints. A matching current
+catalog endpoint may be linked for older results and is labeled accordingly.
+The list order does not change the selection ranking.
+
+<details>
+<summary>Screenshots</summary>
+
+The Overview during a measurement:
+
+![Download, upload, and latency gauges with upload in progress](docs/screenshots/overview.png)
+
+The Adaptive explanation in a saved result. Server names are redacted; the
+probe measurements and scores are unchanged.
+
+![Adaptive target score, latency samples, and target checks in a saved result](docs/screenshots/adaptive.png)
+
+</details>
+
+### Configure providers and targets
+
+**Public targets** come from the enabled providers' catalogs and cannot be
+edited or deleted. Use **Check updates** for one provider or **Check provider
+catalog updates** for all of them. Automatic checks use the configured
+interval and also look for missing catalogs. **Included** is the operator's
+choice; **Available** reflects catalog presence. A refresh updates provider
+data without resetting exclusions or deleting custom targets. Reachability is
+checked during selection, so catalog presence alone does not guarantee success.
+
+**Custom targets** can be added, edited, removed, or disabled. Use a target
+compatible with the selected provider:
+
+| Provider | Custom target fields |
+| --- | --- |
+| Cloudflare / LibreSpeed | HTTP(S) **Base URL** and optional relative download, upload, latency, and IP paths for the compatible backend. |
+| Speedtest.net (Ookla) | Numeric **Network target id** and, if known, a host/port for the latency preflight. |
+| iperf3 | Server **Host**, optional **Port**, **Transport** (TCP or UDP), and the offered rate for a UDP test. |
+| M-Lab NDT7 | No custom targets; use the configured Locate API. |
+
+Target URLs must not contain credentials, query strings, fragments, control
+characters, or backslashes. Change the **Edge endpoint**, **Public catalog
+URL**, or **Locate API URL** in the respective provider settings only if you
+intend to use another compatible service. Advanced automatic settings also
+control the candidate limit per provider, latency samples, probe timeout and
+concurrency, transfer duration, and parallel streams. Transfer settings apply
+only to engines that support them.
+
+### Schedule and troubleshoot
+
+Use **Advanced > Manage schedules** to open the OPNsense Cron editor. Select
+**Run a measurement with network and target selection (json)** with parameters
+`auto auto`, or give an enabled provider and target. The plugin does not create
+a schedule on install. Set a cadence that fits your bandwidth and provider
+usage policy, particularly for a shared WAN.
+
+Use **Reporting > Speedtest > Log File** to inspect start, completion, and
+failure messages. Provider state, failed probes, and transfer warnings also
+help explain missing targets or results. The route details record the
+firewall's resolved route when available; the plugin does not bind tests to a
+specific WAN or address family, change routing, or tune a traffic shaper.
 
 The UI, MVC controllers, configuration model, validation, configd actions, ACL,
 syslog integration, history, scheduling, and orchestration use OPNsense-standard
@@ -95,8 +161,6 @@ install/remove controls remain available for retry and recovery. Disable the
 provider before uninstalling the plugin if its package is no longer wanted.
 
 Runtime history is stored under `/var/db/speedtest`.
-Start, completion, and failure events use the OPNsense `speedtest` syslog
-facility and are available through **Reporting > Speedtest > Log File**.
 Following OPNsense package behavior, operator configuration, history, and
 logs survive upgrades or a normal uninstall so reinstalling does not erase
 measurements. Ephemeral progress/lock files are removed during deinstall, and
@@ -260,6 +324,24 @@ configctl speedtest run 63762
 configctl speedtest serverlist
 ```
 
+### HTTP API
+
+Use OPNsense [API authentication](https://docs.opnsense.org/development/api.html)
+with an account authorized for **Reporting: Speedtest**. That privilege grants
+access to test and settings actions as well as result reads.
+
+| Path under `/api/speedtest/` | Purpose |
+| --- | --- |
+| `service/providerlist`, `service/serverlist/all`, `service/about` | Discover enabled providers, eligible targets, and installed components. |
+| `service/run/auto/auto`, `service/progress` | Start an automatic test and check its live phase and samples. Substitute an enabled provider and an eligible target ID or UUID for a one-off test. |
+| `service/showstat`, `service/showrecent`, `service/results/100` | Read aggregate stats, the latest measurement, or the 100 latest results. |
+| `download/csv` | Download the full measurement history. |
+| `settings/get`, `settings/set`, `settings/toggle_provider/<provider>/<0-or-1>` | Read or change Speedtest options and provider state. Writes require authorization and do not bypass provider consent. |
+| `settings/refresh_servers/<provider-or-all>/0` | Refresh stored catalog entries without running a transfer test. |
+| `settings/search_public_server`, `settings/toggle_public_server/<uuid>` | List public targets or change their inclusion preference. |
+| `settings/search_custom_server`, `settings/get_server/<uuid>`, `settings/add_server`, `settings/set_server/<uuid>`, `settings/del_server/<uuid>`, `settings/toggle_server/<uuid>` | List and manage custom measurement targets. |
+| `service/installprovider/<provider>`, `service/removeprovider/<provider>` | Manage an eligible external client without touching unowned packages. |
+
 ## Results and privacy
 
 The original CSV columns remain stable. New columns append the transfer
@@ -273,10 +355,15 @@ engine and a `DetailsJson` object containing:
 - Packet loss is appended as a measured percentage plus method. It remains
   blank for providers that do not report packet loss.
 
-Only data supplied by the selected measurement network is recorded. The plugin
-does not call a separate geolocation service. History stays local to the
-OPNsense host and is removable from the Results tab or with the `clear`
-command.
+History combines local probe and route observations with metadata returned by
+the measurement provider. The plugin does not call a separate geolocation
+service. Automatic selection can contact several enabled providers for
+preflights before choosing one for the transfer. Each contacted provider can
+see the connection as described in its policy.
+
+History stays on the firewall unless you export or share it. A provider's
+shareable URL is shown only when supplied; provider-side data and publication
+are governed by that provider and are not deleted by **Clear history**.
 
 ## Package build
 

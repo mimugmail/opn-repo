@@ -8,7 +8,9 @@ You'll find everything else here:
 https://www.routerperformance.net/opnsense-repo/
 
 The [Speedtest plugin](net-mgmt/speedtest/README.md) builds as `os-speedtest`.
-The guide covers installation and switching from `os-speedtest-community`.
+It supports on-demand and scheduled WAN measurements, multiple providers,
+live meters, and local history with CSV export. The guide covers the full
+configuration and how to switch from `os-speedtest-community`.
 
 Install this repo:
 
